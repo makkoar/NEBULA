@@ -418,6 +418,7 @@
 
 .wrap-giant { width: 280px; height: 280px; }
 .core-giant { width: 205px; height: 205px; box-shadow: 0 0 85px var(--core-glow); }
+.wrap-triple { width: 240px; height: 240px; perspective: 900px; }
 
 /* --- ТИПЫ СИСТЕМ --- */
 .sys-normal { background: radial-gradient(circle at 30% 30%, #fff, var(--core-color), #000); }
@@ -426,20 +427,114 @@
     box-shadow: 0 0 10px #fff, inset 0 0 20px var(--void) !important;
     border: 2px solid rgba(255,255,255,0.8);
 }
-.sys-triple { background: transparent !important; box-shadow: none !important; border: none; }
-.sys-triple::after {
-    content: ''; position: absolute; top: 50%; left: 50%;
-    width: 60px; height: 60px; background: #fff;
-    border-radius: 50%; transform: translate(-50%, -50%);
-    box-shadow: 0 0 30px var(--core-color);
+.sys-triple {
+    background: radial-gradient(circle at 50% 46%, rgba(255, 220, 60, 0.45), rgba(70, 40, 0, 0.4) 68%, rgba(0,0,0,0) 92%) !important;
+    box-shadow: 0 0 60px var(--core-glow), inset 0 0 36px rgba(255, 220, 60, 0.3);
+    border: none;
+    overflow: visible;
 }
-.sys-triple .extra-star {
-    position: absolute; width: 40px; height: 40px; background: var(--core-color);
-    border-radius: 50%; box-shadow: 0 0 20px var(--core-color);
-    top: 50%; left: 50%; margin-top: -20px; margin-left: -20px;
+.sys-triple::after { content: none; }
+
+.triple-orbit {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    --triple-tilt: 62deg;
+    --triple-twist: -18deg;
+    width: 190px;
+    height: 190px;
+    transform: translate(-50%, -50%) rotateX(var(--triple-tilt)) rotateZ(var(--triple-twist));
+    transform-origin: center center;
+    transform-style: preserve-3d;
+    animation: tripleOrbitSpin 12s linear infinite;
+    filter: drop-shadow(0 0 18px var(--core-color));
+    pointer-events: none;
 }
-.sys-triple .extra-star:nth-child(1) { animation: orbit1 4s linear infinite; }
-.sys-triple .extra-star:nth-child(2) { animation: orbit2 6s linear infinite; }
+
+.triple-star {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 42px;
+    height: 42px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 28% 28%, #fff 0%, var(--core-color, #ffcc00) 48%, rgba(0,0,0,0.6) 100%);
+    box-shadow: inset -3px -4px 8px rgba(0,0,0,0.55), 0 0 24px var(--core-color, #ffcc00);
+    transform: rotate(var(--angle)) translateX(var(--orbit-radius, 78px));
+    transform-origin: center center;
+    mix-blend-mode: screen;
+    transition: box-shadow 0.6s ease, filter 0.6s ease;
+}
+
+.triple-track,
+.triple-lagrange,
+.triple-traces {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 100%;
+    height: 100%;
+    transform: translate(-50%, -50%);
+    border-radius: 50%;
+    pointer-events: none;
+}
+
+.triple-track {
+    border: 1px solid rgba(255, 204, 0, 0.35);
+    box-shadow: 0 0 18px rgba(255, 204, 0, 0.4);
+    background:
+        radial-gradient(circle at 50% 50%, rgba(255, 232, 140, 0.12), transparent 62%),
+        conic-gradient(from -30deg, rgba(255,204,0,0.38), rgba(255,204,0,0.12) 18deg, rgba(255,204,0,0.4) 36deg, rgba(255,204,0,0.1) 54deg, rgba(255,204,0,0.32) 72deg, rgba(255,204,0,0.08) 90deg);
+    mix-blend-mode: screen;
+    opacity: 0.8;
+    filter: blur(0.2px) saturate(1.05);
+}
+
+.triple-traces {
+    background:
+        conic-gradient(from -90deg, rgba(255, 214, 120, 0.6) 0deg 6deg, transparent 12deg 108deg, rgba(255,214,120,0.6) 114deg 120deg, transparent 126deg 228deg, rgba(255,214,120,0.6) 234deg 240deg, transparent 246deg 360deg);
+    mask: radial-gradient(circle, transparent 60%, #000 62%, #000 67%, transparent 69%);
+    opacity: 0;
+    mix-blend-mode: screen;
+    filter: blur(2px) drop-shadow(0 0 12px rgba(255, 214, 120, 0.55));
+}
+
+.triple-lagrange {
+    background:
+        conic-gradient(from -90deg,
+        transparent 0deg 104deg,
+        rgba(255, 210, 90, 0.42) 110deg 124deg,
+        transparent 130deg 230deg,
+        rgba(255, 210, 90, 0.42) 236deg 250deg,
+        transparent 256deg 356deg,
+        rgba(255, 210, 90, 0.42) 2deg 18deg);
+    mask: radial-gradient(circle, transparent 58%, #000 60%, #000 66%, transparent 68%);
+    opacity: 0;
+    mix-blend-mode: screen;
+    filter: blur(0.6px);
+    transition: opacity 0.6s ease, filter 0.6s ease;
+}
+
+.triple-orbit.state-resonance .triple-track {
+    animation: resonancePulse 8s ease-in-out infinite;
+    box-shadow: 0 0 30px rgba(255, 214, 120, 0.6), inset 0 0 24px rgba(255, 214, 120, 0.35);
+    border-color: rgba(255, 214, 120, 0.6);
+}
+
+.triple-orbit.state-lagrange .triple-lagrange {
+    opacity: 0.85;
+    filter: blur(0.3px) drop-shadow(0 0 16px rgba(255, 214, 120, 0.5));
+}
+
+.triple-orbit.state-ballet .triple-traces {
+    opacity: 0.85;
+    animation: balletFlow 10s linear infinite;
+}
+
+.triple-orbit.state-ballet .triple-star {
+    box-shadow: inset -3px -4px 8px rgba(0,0,0,0.55), 0 0 28px var(--core-color, #ffcc00), 0 0 42px rgba(255, 214, 120, 0.45);
+    filter: saturate(1.15);
+}
 
 .sys-antimatter { background: #fff !important; filter: invert(1); animation: glitchCore 0.2s infinite; }
 
@@ -457,6 +552,78 @@
     transform: translate(-50%, -50%) rotate(45deg); opacity: 0;
     filter: blur(8px); animation: spinRing 20s linear infinite; pointer-events: none;
     transition: opacity 2s; box-shadow: 0 0 30px var(--core-glow);
+}
+
+.star-ring.white-dwarf-ring {
+    width: 360px;
+    height: 360px;
+    border: none;
+    background:
+        radial-gradient(closest-side, transparent 54%, rgba(255,255,255,0.08) 56%, rgba(255,255,255,0.32) 61%, rgba(255,255,255,0.16) 66%, transparent 72%),
+        radial-gradient(closest-side, rgba(255,255,255,0.22), transparent 74%);
+    transform: translate(-50%, -50%) rotateX(72deg) rotateZ(-22deg);
+    filter: blur(3px) saturate(1.1);
+    box-shadow: 0 0 38px rgba(255,255,255,0.3);
+    animation: ringDrift 14s ease-in-out infinite;
+}
+
+.star-ring.white-dwarf-ring::after {
+    content: '';
+    position: absolute;
+    inset: -6%;
+    border-radius: 50%;
+    background: radial-gradient(closest-side, transparent 60%, rgba(255,255,255,0.18) 68%, transparent 76%);
+    pointer-events: none;
+    mix-blend-mode: screen;
+}
+
+.pulsar-pattern {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 860px;
+    height: 860px;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+    opacity: 0;
+    z-index: 7;
+    mix-blend-mode: screen;
+    transition: opacity 1.2s ease;
+    filter: drop-shadow(0 0 22px rgba(255,255,255,0.28));
+}
+
+.pulsar-pattern.active {
+    opacity: 1;
+}
+
+.pulsar-beam {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 42px;
+    height: 1100px;
+    transform: translate(-50%, -50%);
+    background:
+        linear-gradient(180deg,
+            transparent 0%,
+            rgba(255,255,255,0.1) 8%,
+            rgba(255,255,255,0.55) 20%,
+            var(--pulsar-color, var(--core-color)) 46%,
+            rgba(255,255,255,0.9) 52%,
+            var(--pulsar-color, var(--core-color)) 58%,
+            rgba(255,255,255,0.55) 80%,
+            rgba(255,255,255,0.1) 92%,
+            transparent 100%);
+    clip-path: polygon(
+        38% 0%, 62% 0%,
+        56% 50%,
+        62% 100%, 38% 100%,
+        44% 50%
+    );
+    filter: drop-shadow(0 0 20px var(--pulsar-color, var(--core-color))) blur(0.4px);
+    mix-blend-mode: screen;
+    opacity: 0.82;
+    animation: beamPulse 2.8s ease-in-out infinite;
 }
 
 /* Двойная Звезда */
@@ -516,8 +683,20 @@
 
 /* --- АНИМАЦИИ --- */
 
+@keyframes ringDrift {
+    0% { transform: translate(-50%, -50%) rotateX(70deg) rotateZ(-26deg) scale(0.98); }
+    50% { transform: translate(-50%, -50%) rotateX(74deg) rotateZ(-16deg) scale(1.02); }
+    100% { transform: translate(-50%, -50%) rotateX(70deg) rotateZ(-8deg) scale(0.99); }
+}
+
+@keyframes beamPulse {
+    0% { opacity: 0.5; filter: drop-shadow(0 0 12px var(--pulsar-color, var(--core-color))) blur(0.6px); }
+    45% { opacity: 1; filter: drop-shadow(0 0 28px var(--pulsar-color, var(--core-color))) blur(0.1px); }
+    100% { opacity: 0.72; filter: drop-shadow(0 0 16px var(--pulsar-color, var(--core-color))) blur(0.5px); }
+}
+
 /* Вращение орбиты (по часовой) */
-@keyframes rot { 
+@keyframes rot {
     to { transform: rotate(360deg); } 
 }
 
@@ -577,8 +756,21 @@
 @keyframes spinRing { 0% { transform: translate(-50%, -50%) rotate(0deg); } 100% { transform: translate(-50%, -50%) rotate(360deg); } }
 @keyframes shock { 0% { opacity: 0.8; transform: scale(1); border-width: 5px; } 100% { opacity: 0; transform: scale(2.5); border-width: 0; } }
 
-@keyframes orbit1 { from { transform: rotate(0deg) translateX(50px) rotate(0deg); } to { transform: rotate(360deg) translateX(50px) rotate(-360deg); } }
-@keyframes orbit2 { from { transform: rotate(180deg) translateX(65px) rotate(-180deg); } to { transform: rotate(540deg) translateX(65px) rotate(-540deg); } }
+@keyframes tripleOrbitSpin {
+    0% { transform: translate(-50%, -50%) rotateX(var(--triple-tilt)) rotateZ(var(--triple-twist)) rotate(0deg); }
+    100% { transform: translate(-50%, -50%) rotateX(var(--triple-tilt)) rotateZ(var(--triple-twist)) rotate(360deg); }
+}
+
+@keyframes resonancePulse {
+    0% { transform: translate(-50%, -50%) scale(0.98); opacity: 0.72; }
+    45% { transform: translate(-50%, -50%) scale(1.04); opacity: 1; }
+    100% { transform: translate(-50%, -50%) scale(0.99); opacity: 0.8; }
+}
+
+@keyframes balletFlow {
+    0% { transform: translate(-50%, -50%) rotate(0deg); }
+    100% { transform: translate(-50%, -50%) rotate(360deg); }
+}
 
 @keyframes binaryRun { 0% { transform: rotateZ(0deg); } 100% { transform: rotateZ(360deg); } }
 

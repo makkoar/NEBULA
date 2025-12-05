@@ -91,7 +91,11 @@ const CONFIG = {
             ]
         },
         // Для примера остальные системы используют generic-постройки, но в реальности можно заполнить и их
-        { id: 3, name: 'Тройная Звезда', color: '#ffcc00', eMult: 8.0, dMult: 2.0, type: 'triple', buildings: [], visuals: [] }, 
+        { id: 3, name: 'Тройная Звезда', color: '#ffcc00', eMult: 8.0, dMult: 2.0, type: 'triple', buildings: [], visuals: [
+            { id: 's3_v1', name: 'Синхронный Резонанс', cost: 1000000, mult: 2.2, target: 'visFlare', desc: 'Низкочастотное свечение выравнивает первую орбиталь. Система x2.2' },
+            { id: 's3_v2', name: 'Каркас Лагранжа', cost: 5000000, mult: 3.4, target: 'visRing', desc: 'Стабилизирует точки равновесия и убирает паразитные контуры. Система x3.4' },
+            { id: 's3_v3', name: 'Балет Трёх Тел', cost: 25000000, mult: 4.5, target: 'visBinary', desc: 'Точная синхронизация трёх звёзд на первой орбитали. Система x4.5' }
+        ] },
         { id: 4, name: 'Токсичная Туманность', color: '#00ff00', eMult: 15.0, dMult: 0.1, type: 'normal', buildings: [], visuals: [] },
         { id: 5, name: 'Чёрная Дыра', color: '#9d00ff', eMult: 0.05, dMult: 10.0, type: 'blackhole', buildings: [], visuals: [] },
     ]

@@ -308,11 +308,29 @@ class UI {
         if (sys.type === 'triple') {
             core.classList.add('sys-triple');
             coreWrapper.classList.add('wrap-triple');
-            for(let i=0; i<2; i++) {
-                let s = document.createElement('div');
-                s.className = 'extra-star';
-                core.appendChild(s);
+            const tripleOrbit = document.createElement('div');
+            tripleOrbit.className = 'triple-orbit';
+
+            const orbitTrack = document.createElement('div');
+            orbitTrack.className = 'triple-track';
+            tripleOrbit.appendChild(orbitTrack);
+
+            const lagrangeFrame = document.createElement('div');
+            lagrangeFrame.className = 'triple-lagrange';
+            tripleOrbit.appendChild(lagrangeFrame);
+
+            const orbitTraces = document.createElement('div');
+            orbitTraces.className = 'triple-traces';
+            tripleOrbit.appendChild(orbitTraces);
+
+            for(let i = 0; i < 3; i++) {
+                const star = document.createElement('div');
+                star.className = 'triple-star';
+                star.style.setProperty('--angle', `${i * 120}deg`);
+                tripleOrbit.appendChild(star);
             }
+
+            core.appendChild(tripleOrbit);
         } else if (sys.type === 'blackhole') {
             core.classList.add('sys-blackhole');
             coreWrapper.classList.add('wrap-blackhole');
@@ -330,6 +348,9 @@ class UI {
         const ring = document.getElementById('visRing');
         const corona = document.getElementById('visCorona');
         const ejection = document.getElementById('visEjection');
+        const isWhiteDwarf = sys.id === 2;
+
+        const hasPulsar = isWhiteDwarf && sys.visuals.some(v => v.target === 'visBinary' && ownedVisuals.includes(v.id));
 
         const hasFlare = sys.visuals.some(v => v.target === 'visFlare' && ownedVisuals.includes(v.id));
         const hasRing = sys.visuals.some(v => v.target === 'visRing' && ownedVisuals.includes(v.id));
@@ -337,9 +358,26 @@ class UI {
         const hasEjection = sys.visuals.some(v => v.target === 'visEjection' && ownedVisuals.includes(v.id));
 
         if(flare) flare.style.opacity = hasFlare ? (sys.type === 'blackhole' ? 0.8 : 0.6) : 0;
-        if(ring) ring.style.opacity = hasRing ? (sys.type === 'blackhole' ? 0.9 : 0.8) : 0;
+        if(ring) {
+            ring.classList.toggle('white-dwarf-ring', isWhiteDwarf);
+            ring.style.opacity = hasRing ? (sys.type === 'blackhole' ? 0.9 : 0.8) : 0;
+        }
         if(corona) this.toggleCorona(hasCorona, sys.color);
         if(ejection) this.toggleEjection(hasEjection, sys.color);
+        this.togglePulsar(hasPulsar, sys.color);
+
+        if (sys.type === 'triple') {
+            const tripleOrbit = core.querySelector('.triple-orbit');
+            if (tripleOrbit) {
+                const hasResonance = ownedVisuals.includes('s3_v1');
+                const hasLagrange = ownedVisuals.includes('s3_v2');
+                const hasBallet = ownedVisuals.includes('s3_v3');
+
+                tripleOrbit.classList.toggle('state-resonance', hasResonance);
+                tripleOrbit.classList.toggle('state-lagrange', hasLagrange);
+                tripleOrbit.classList.toggle('state-ballet', hasBallet);
+            }
+        }
     }
 
     buildCorona() {
@@ -500,7 +538,29 @@ class UI {
         ejection.style.setProperty('--ejection-color', color || 'var(--core-color)');
         ejection.classList.toggle('active', enabled);
     }
-	
+
+    buildPulsar() {
+        const pulsar = document.getElementById('visPulsar');
+        if(!pulsar || pulsar.dataset.built) return;
+
+        pulsar.dataset.built = '1';
+        pulsar.innerHTML = '';
+
+        const beam = document.createElement('div');
+        beam.className = 'pulsar-beam';
+
+        pulsar.appendChild(beam);
+    }
+
+    togglePulsar(enabled, color) {
+        const pulsar = document.getElementById('visPulsar');
+        if(!pulsar) return;
+
+        this.buildPulsar();
+        pulsar.style.setProperty('--pulsar-color', color || 'var(--core-color)');
+        pulsar.classList.toggle('active', enabled);
+    }
+
     addOrbitObject(id) {
         this.rebuildOrbits();
     }
@@ -539,7 +599,17 @@ class UI {
 
     renderCompanionStar(sysConfig, sysData) {
         const hasBinary = sysConfig.visuals.some(v => v.target === 'visBinary' && sysData.visuals.includes(v.id));
-        if (!hasBinary) return;
+        if (!hasBinary) {
+            this.togglePulsar(false);
+            return;
+        }
+
+        if (sysConfig.id === 2) {
+            this.togglePulsar(true, sysConfig.color);
+            return;
+        }
+
+        this.togglePulsar(false);
 
         const tiltX = 60;
         const tiltY = -30;
