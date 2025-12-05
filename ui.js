@@ -140,9 +140,10 @@ class UI {
             if(sysConfig.visuals && sysConfig.visuals.length > 0) {
                 sysConfig.visuals.forEach(v => {
                     const isOwned = sysData.visuals.includes(v.id);
-                    
+
                     const div = document.createElement('div');
                     div.className = `item-card ${isOwned ? 'disabled' : ''}`;
+                    div.id = `vis-${v.id}`;
                     if(!isOwned) div.onclick = () => game.buy('visual', v.id);
                     
                     div.innerHTML = `
@@ -230,6 +231,19 @@ class UI {
                 }
             }
         });
+
+        if (sysConfig.visuals && sysConfig.visuals.length > 0) {
+            const sysData = game.state.systemsData[sysId];
+
+            sysConfig.visuals.forEach(v => {
+                const el = document.getElementById(`vis-${v.id}`);
+                if (!el || sysData.visuals.includes(v.id)) return;
+
+                const calc = game.getBuyCalc('visual', v);
+                if (!calc.canAfford) el.classList.add('disabled');
+                else el.classList.remove('disabled');
+            });
+        }
 
         const controls = document.getElementById('buyControls');
         if(controls) {
