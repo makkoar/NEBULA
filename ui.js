@@ -12,6 +12,8 @@ class UI {
             solar: document.getElementById('solarSystem'),
             prestigeBtn: document.getElementById('prestigeAlert')
         };
+
+        this.orbitRenderer = new OrbitRenderer(this.els.solar);
     }
 
     init() {
@@ -76,7 +78,6 @@ class UI {
     }
 
     updateSlow() {
-        // Убрали слово "Локально:"
         this.els.eps.textContent = `${format(game.prod)} (${format(game.currentSystemProd)}) / сек`;
         this.els.dust.textContent = format(game.state.dust);
         
@@ -274,7 +275,7 @@ class UI {
         coreWrapper.className = 'core-wrapper'; 
         core.innerHTML = ''; 
 
-        // Применение классов типов систем (blackhole, triple, etc)
+        // Применение классов типов систем
         if (sys.type === 'triple') {
             core.classList.add('sys-triple');
             coreWrapper.classList.add('wrap-triple');
@@ -296,40 +297,14 @@ class UI {
         const sysData = game.state.systemsData[sys.id];
         const ownedVisuals = sysData.visuals;
 
-        const flare = document.getElementById('visFlare'); 
-        const ring = document.getElementById('visRing');   
-        
-        // --- ЛОГИКА ДВОЙНОЙ ЗВЕЗДЫ (СПУТНИКА) ---
-        let binaryWrap = document.getElementById('visBinaryWrap');
-        if (!binaryWrap) {
-            binaryWrap = document.createElement('div');
-            binaryWrap.id = 'visBinaryWrap';
-            binaryWrap.className = 'binary-orbit-wrap';
-            coreWrapper.appendChild(binaryWrap);
-            
-            binaryWrap.innerHTML = `
-                <div class="binary-rotator">
-                    <div class="binary-star-obj" id="visBinaryObj"></div>
-                </div>
-            `;
-        }
-        
+        const flare = document.getElementById('visFlare');
+        const ring = document.getElementById('visRing');
+
         const hasFlare = sys.visuals.some(v => v.target === 'visFlare' && ownedVisuals.includes(v.id));
         const hasRing = sys.visuals.some(v => v.target === 'visRing' && ownedVisuals.includes(v.id));
-        const hasBinary = sys.visuals.some(v => v.target === 'visBinary' && ownedVisuals.includes(v.id));
 
         if(flare) flare.style.opacity = hasFlare ? (sys.type === 'blackhole' ? 0.8 : 0.6) : 0;
         if(ring) ring.style.opacity = hasRing ? (sys.type === 'blackhole' ? 0.9 : 0.8) : 0;
-        
-        if (binaryWrap) {
-            binaryWrap.style.opacity = hasBinary ? 1 : 0;
-            const binObj = document.getElementById('visBinaryObj');
-            if(binObj) {
-                // Обновляем цвет спутника-звезды
-                binObj.style.boxShadow = `0 0 20px ${sys.color}`;
-                binObj.style.background = `radial-gradient(circle at 30% 30%, #fff, ${sys.color})`;
-            }
-        }
     }
 	
     addOrbitObject(id) {
@@ -337,9 +312,10 @@ class UI {
     }
 
     rebuildOrbits() {
-        const container = document.getElementById('solarSystem');
-        container.innerHTML = '';
-        
+        if (!this.orbitRenderer) return;
+
+        this.orbitRenderer.clear();
+
         const sysId = game.state.currentSystem;
         const sysConfig = CONFIG.systems.find(s => s.id === sysId);
         const sysData = game.state.systemsData[sysId];
@@ -347,104 +323,56 @@ class UI {
         sysConfig.buildings.forEach(b => {
             const count = sysData.buildings[b.id] || 0;
             if(count > 0) {
-                // Создаем кольцо орбиты
-                const ring = document.createElement('div');
-                ring.className = 'orbit-ring';
-                const diameter = b.orbitRadius * 2;
-                ring.style.width = diameter + 'px';
-                ring.style.height = diameter + 'px';
-                
-                // Контейнер, который будет вращаться
-                const satCont = document.createElement('div');
-                satCont.className = 'satellite-container';
-                
-                // Скорость вращения зависит от энергии системы
                 const orbitSpeedSec = b.orbitSpeed / Math.sqrt(Math.max(1, sysConfig.eMult));
-                satCont.style.animationDuration = orbitSpeedSec + 's';
+                const visualCount = Math.min(count, 8);
+                const size = 8 + (b.orbitRadius / 70);
 
-                // Ограничиваем количество визуальных объектов (макс 8)
-                const visualCount = Math.min(count, 8); 
-                
-                for(let i=0; i<visualCount; i++) {
-                    // Обертка для позиционирования угла
-                    const satWrapper = document.createElement('div');
-                    satWrapper.style.position = 'absolute';
-                    satWrapper.style.top = '0'; satWrapper.style.left = '0';
-                    satWrapper.style.width = '100%'; satWrapper.style.height = '100%';
-                    
-                    const angle = (360 / visualCount) * i;
-                    satWrapper.style.transform = `rotate(${angle}deg)`;
-                    satWrapper.style.pointerEvents = 'none';
-                    satWrapper.style.transformStyle = 'preserve-3d'; 
+                this.orbitRenderer.addOrbit({
+                    radius: b.orbitRadius,
+                    tiltX: b.tiltAngle || 75,
+                    tiltY: b.tiltAngleY || 0,
+                    speed: orbitSpeedSec,
+                    objectCount: visualCount,
+                    objectSize: size,
+                    color: b.color,
+                    shape: b.shape || 'circle'
+                });
+            }
+        });
 
-                    // Pivot - точка на краю орбиты
-                    const objectPivot = document.createElement('div');
-                    objectPivot.style.position = 'absolute';
-                    objectPivot.style.top = '50%';
-                    objectPivot.style.left = '100%'; 
-                    objectPivot.style.width = '0'; 
-                    objectPivot.style.height = '0';
-                    objectPivot.style.transformStyle = 'preserve-3d';
-                    
-                    // Центрируем точку привязки
-                    objectPivot.style.transform = 'translate(-50%, -50%)';
+        this.renderCompanionStar(sysConfig, sysData);
+    }
 
-                    const size = 8 + (b.orbitRadius / 70);
-                    
-                    // --- ВЫБОР ФОРМЫ ---
-                    if (b.shape === 'square' || b.shape === 'cube') {
-                        // 3D КУБ
-                        // Куб должен стоять вертикально относительно наклона орбиты (-75deg)
-                        // Но он не использует анимацию сферы, так как вращается сам по себе
-                        objectPivot.style.transform = 'translate(-50%, -50%) rotateX(-75deg)';
+    renderCompanionStar(sysConfig, sysData) {
+        const hasBinary = sysConfig.visuals.some(v => v.target === 'visBinary' && sysData.visuals.includes(v.id));
+        if (!hasBinary) return;
 
-                        const cube = document.createElement('div');
-                        cube.className = 'cube-wrap';
-                        cube.style.width = size + 'px';
-                        cube.style.height = size + 'px';
-                        cube.style.setProperty('--z-dist', (size/2) + 'px');
-                        cube.style.setProperty('--color', b.color); // Для фона граней
+        const tiltX = 60;
+        const tiltY = -30;
+        const binaryDuration = 12;
 
-                        const faces = ['front', 'back', 'right', 'left', 'top', 'bottom'];
-                        faces.forEach(f => {
-                            const face = document.createElement('div');
-                            face.className = `cube-face face-${f}`;
-                            // Цвет задается в visuals.css через переменную --color
-                            cube.appendChild(face);
-                        });
-                        objectPivot.appendChild(cube);
-
-                    } else {
-                        // СФЕРА (или плоский треугольник)
-                        const sat = document.createElement('div');
-                        sat.className = `satellite shape-${b.shape || 'circle'}`;
-                        sat.style.width = size + 'px'; 
-                        sat.style.height = size + 'px';
-                        
-                        // Передаем цвет для градиента
-                        sat.style.setProperty('--color', b.color);
-                        
-                        if (b.shape === 'triangle') {
-                            // Треугольники остаются плоскими (Billboard)
-                            // Им не нужна анимация вращения, только фиксированный наклон
-                            sat.style.transform = 'translate(-50%, -50%) rotateX(-75deg)';
-                        } else {
-                            // СФЕРЫ (Круги)
-                            // Добавляем анимацию контр-вращения
-                            sat.classList.add('sphere-animation');
-                            // Важно: скорость контр-вращения должна совпадать со скоростью орбиты
-                            sat.style.animationDuration = orbitSpeedSec + 's';
-                        }
-                        
-                        objectPivot.appendChild(sat);
-                    }
-                    
-                    satWrapper.appendChild(objectPivot);
-                    satCont.appendChild(satWrapper);
-                }
-                
-                ring.appendChild(satCont);
-                container.appendChild(ring);
+        this.orbitRenderer.addOrbit({
+            radius: 175,
+            tiltX,
+            tiltY,
+            speed: binaryDuration,
+            objectCount: 1,
+            objectSize: 40,
+            color: sysConfig.color,
+            shape: 'companion',
+            ringClass: 'orbit-ring binary-orbit',
+            ringStyle: { opacity: 1 },
+            createObject: ({ size, color }) => {
+                const star = document.createElement('div');
+                star.className = 'companion-star face-camera';
+                star.style.width = `${size}px`;
+                star.style.height = `${size}px`;
+                star.style.boxShadow = `0 0 20px ${color}`;
+                star.style.background = `radial-gradient(circle at 30% 30%, #fff, ${color})`;
+                star.style.setProperty('--tilt-x', `${-tiltX}deg`);
+                star.style.setProperty('--tilt-y', `${-tiltY}deg`);
+                star.style.setProperty('--anim-duration', `${binaryDuration}s`);
+                return star;
             }
         });
     }

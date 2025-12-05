@@ -405,9 +405,10 @@ class Game {
                 if (this.state.energy >= v.cost) {
                     this.state.energy -= v.cost;
                     sysData.visuals.push(id);
-                    
+
                     // Сразу применяем визуал
                     ui.applySystemVisuals(sysConfig);
+                    ui.rebuildOrbits();
                     ui.showNotification(`МОДИФИКАЦИЯ УСТАНОВЛЕНА: ${v.name}`);
                     success = true;
                 }
