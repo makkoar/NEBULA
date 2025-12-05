@@ -68,14 +68,14 @@ const CONFIG = {
         { 
             id: 1, name: 'Красный Гигант', color: '#ff4400', eMult: 3.0, dMult: 0.5, desc: 'Жаркая звезда. Энергия x3.', type: 'normal',
             buildings: [
-                { id: 's1_b1', name: 'Термо-Зонд', baseCost: 500, baseProd: 5, desc: 'Устойчив к жару.', color: '#ffaa00', orbitRadius: 90, orbitSpeed: 8, icon: '🔥', shape: 'triangle' },
-                { id: 's1_b2', name: 'Теплообменник', baseCost: 2500, baseProd: 15, desc: 'Преобразует тепло.', color: '#ff4400', orbitRadius: 120, orbitSpeed: 12, icon: '♨️', shape: 'square' },
-                { id: 's1_b3', name: 'Лавовый Бур', baseCost: 15000, baseProd: 60, desc: 'Добыча из мантии.', color: '#ff0000', orbitRadius: 160, orbitSpeed: 18, icon: '🌋', shape: 'circle' }
+                { id: 's1_b1', name: 'Термо-Зонд', baseCost: 500, baseProd: 5, desc: 'Устойчив к жару.', color: '#ffaa00', orbitRadius: 110, orbitSpeed: 8, icon: '🔥', shape: 'pyramid' },
+                { id: 's1_b2', name: 'Теплообменник', baseCost: 2500, baseProd: 15, desc: 'Преобразует тепло.', color: '#ff4400', orbitRadius: 150, orbitSpeed: 12, icon: '♨️', shape: 'square' },
+                { id: 's1_b3', name: 'Лавовый Бур', baseCost: 15000, baseProd: 60, desc: 'Добыча из мантии.', color: '#ff0000', orbitRadius: 200, orbitSpeed: 18, icon: '🌋', shape: 'circle' }
             ],
             visuals: [
                 { id: 's1_v1', name: 'Вспышка', cost: 50000, mult: 1.5, target: 'visFlare', desc: 'Усиление вспышек. Система x1.5' },
-                { id: 's1_v2', name: 'Корона', cost: 250000, mult: 2.0, target: 'visRing', desc: 'Корональное кольцо. Система x2' },
-                { id: 's1_v3', name: 'Выброс', cost: 5000000, mult: 3.0, target: 'visBinary', desc: 'Массивный выброс массы. Система x3' }
+                { id: 's1_v2', name: 'Корона', cost: 250000, mult: 2.0, target: 'visCorona', desc: 'Лучистая корона. Система x2' },
+                { id: 's1_v3', name: 'Выброс', cost: 5000000, mult: 3.0, target: 'visEjection', desc: 'Массивный выброс массы. Система x3' }
             ]
         },
         { 

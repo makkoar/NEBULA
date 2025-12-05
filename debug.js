@@ -4,11 +4,25 @@ class DebugSystem {
         this.secretBuffer = [];
         this.secretTimer = null;
         this.storageKey = 'nebula-debug-toggle-visible';
+        this.sessionKey = 'nebula-debug-toggle-session';
+        this.domObserver = null;
+        this.stylesInjected = false;
+        this.toggleEl = null;
+        this.panelEl = null;
         this.init();
     }
 
     init() {
-        // Создаем стили для дебаг меню
+        this.injectStyles();
+        this.createDOM();
+        this.setupSecretUnlock();
+        this.restoreToggleState();
+        this.guardToggle();
+        window.addEventListener('pageshow', () => this.restoreToggleState());
+    }
+
+    injectStyles() {
+        if(this.stylesInjected) return;
         const style = document.createElement('style');
         style.innerHTML = `
             #debugToggle {
@@ -86,77 +100,78 @@ class DebugSystem {
             .hidden { display: none !important; }
         `;
         document.head.appendChild(style);
-
-        // Создаем кнопку и панель
-        this.createDOM();
+        this.stylesInjected = true;
     }
 
     createDOM() {
-        // Кнопка переключения
-        const toggle = document.createElement('button');
-        toggle.id = 'debugToggle';
-        toggle.innerText = 'D';
-        toggle.onclick = () => this.toggleMenu();
-        document.body.appendChild(toggle);
+        if(!this.toggleEl) {
+            this.toggleEl = document.createElement('button');
+            this.toggleEl.id = 'debugToggle';
+            this.toggleEl.innerText = 'D';
+            this.toggleEl.onclick = () => this.toggleMenu();
+        }
+        if(!document.body.contains(this.toggleEl)) {
+            document.body.appendChild(this.toggleEl);
+        }
 
-        // Панель
-        const panel = document.createElement('div');
-        panel.id = 'debugPanel';
-        panel.className = 'hidden';
+        if(!this.panelEl) {
+            this.panelEl = document.createElement('div');
+            this.panelEl.id = 'debugPanel';
+            this.panelEl.className = 'hidden';
 
-        panel.innerHTML = `
-            <div class="debug-header">
-                <div>
-                    <div class="debug-title">NEBULA DEBUG</div>
-                    <div class="debug-sub">быстрые вмешательства</div>
-                </div>
-                <div class="debug-actions">
-                    <button class="debug-icon-btn" title="Обновить" onclick="dbg.refreshStats()">⟳</button>
-                    <button class="debug-icon-btn danger" title="Скрыть меню" onclick="dbg.hideToggle()">✕</button>
-                </div>
-            </div>
-
-            <div class="debug-stats" id="debugStats">
-                <div class="debug-stat"><span>Энергия</span><strong id="dbgEnergy">0</strong></div>
-                <div class="debug-stat"><span>Пыль</span><strong id="dbgDust">0</strong></div>
-                <div class="debug-stat"><span>Общая энергия</span><strong id="dbgTotal">0</strong></div>
-                <div class="debug-stat"><span>Текущая система</span><strong id="dbgSystem">?</strong></div>
-            </div>
-
-            <div class="debug-grid">
-                <div class="debug-group">
-                    <div class="debug-section">РЕСУРСЫ</div>
-                    <button class="debug-btn" onclick="dbg.addEnergy()">+ 1 Qi Энергии</button>
-                    <button class="debug-btn" onclick="dbg.addDust()">+ 1000 Пыли</button>
-                    <button class="debug-btn" onclick="dbg.skipTime(30)">⏩ +30 мин. симуляции</button>
+            this.panelEl.innerHTML = `
+                <div class="debug-header">
+                    <div>
+                        <div class="debug-title">NEBULA DEBUG</div>
+                        <div class="debug-sub">быстрые вмешательства</div>
+                    </div>
+                    <div class="debug-actions">
+                        <button class="debug-icon-btn" title="Обновить" onclick="dbg.refreshStats()">⟳</button>
+                        <button class="debug-icon-btn danger" title="Скрыть меню" onclick="dbg.hideToggle()">✕</button>
+                    </div>
                 </div>
 
-                <div class="debug-group">
-                    <div class="debug-section">СОБЫТИЯ</div>
-                    <button class="debug-btn" onclick="dbg.spawnMeteor()">☄️ Призвать Метеорит</button>
-                    <button class="debug-btn" onclick="dbg.simulateArtifactDrop()">☄️★ Комета с Артефактом</button>
-                    <button class="debug-btn" onclick="dbg.triggerShockwave()">💥 Ударная волна</button>
+                <div class="debug-stats" id="debugStats">
+                    <div class="debug-stat"><span>Энергия</span><strong id="dbgEnergy">0</strong></div>
+                    <div class="debug-stat"><span>Пыль</span><strong id="dbgDust">0</strong></div>
+                    <div class="debug-stat"><span>Общая энергия</span><strong id="dbgTotal">0</strong></div>
+                    <div class="debug-stat"><span>Текущая система</span><strong id="dbgSystem">?</strong></div>
                 </div>
 
-                <div class="debug-group">
-                    <div class="debug-section">ПРОГРЕСС</div>
-                    <button class="debug-btn" onclick="dbg.unlockMap()">🗺️ Открыть Карту</button>
-                    <button class="debug-btn" onclick="dbg.unlockAll()">🔓 Открыть Всё</button>
-                    <button class="debug-btn" onclick="dbg.completeResearch()">📑 Завершить Исследования</button>
-                </div>
+                <div class="debug-grid">
+                    <div class="debug-group">
+                        <div class="debug-section">РЕСУРСЫ</div>
+                        <button class="debug-btn" onclick="dbg.addEnergy()">+ 1 Qi Энергии</button>
+                        <button class="debug-btn" onclick="dbg.addDust()">+ 1000 Пыли</button>
+                        <button class="debug-btn" onclick="dbg.skipTime(30)">⏩ +30 мин. симуляции</button>
+                    </div>
 
-                <div class="debug-group">
-                    <div class="debug-section">СПОСОБНОСТИ</div>
-                    <button class="debug-btn" onclick="dbg.unlockModules()">⚙️ Открыть Модули</button>
-                    <button class="debug-btn" onclick="dbg.resetCooldowns()">♻️ Сброс КД модулей</button>
-                    <button class="debug-btn" onclick="dbg.grantArtifacts()">🔮 Выдать Артефакты</button>
-                </div>
-            </div>
-        `;
-        document.body.appendChild(panel);
+                    <div class="debug-group">
+                        <div class="debug-section">СОБЫТИЯ</div>
+                        <button class="debug-btn" onclick="dbg.spawnMeteor()">☄️ Призвать Метеорит</button>
+                        <button class="debug-btn" onclick="dbg.simulateArtifactDrop()">☄️★ Комета с Артефактом</button>
+                        <button class="debug-btn" onclick="dbg.triggerShockwave()">💥 Ударная волна</button>
+                    </div>
 
-        this.setupSecretUnlock();
-        this.restoreToggleState();
+                    <div class="debug-group">
+                        <div class="debug-section">ПРОГРЕСС</div>
+                        <button class="debug-btn" onclick="dbg.unlockMap()">🗺️ Открыть Карту</button>
+                        <button class="debug-btn" onclick="dbg.unlockAll()">🔓 Открыть Всё</button>
+                        <button class="debug-btn" onclick="dbg.completeResearch()">📑 Завершить Исследования</button>
+                    </div>
+
+                    <div class="debug-group">
+                        <div class="debug-section">СПОСОБНОСТИ</div>
+                        <button class="debug-btn" onclick="dbg.unlockModules()">⚙️ Открыть Модули</button>
+                        <button class="debug-btn" onclick="dbg.resetCooldowns()">♻️ Сброс КД модулей</button>
+                        <button class="debug-btn" onclick="dbg.grantArtifacts()">🔮 Выдать Артефакты</button>
+                    </div>
+                </div>
+            `;
+        }
+        if(!document.body.contains(this.panelEl)) {
+            document.body.appendChild(this.panelEl);
+        }
     }
 
     toggleMenu() {
@@ -164,7 +179,7 @@ class DebugSystem {
         if (p.classList.contains('hidden')) {
             p.classList.remove('hidden');
             this.refreshStats();
-            localStorage.setItem(this.storageKey, '1');
+            this.persistVisibility(true);
         } else {
             p.classList.add('hidden');
         }
@@ -205,7 +220,7 @@ class DebugSystem {
         toggle.classList.add('visible', 'debug-revealed');
         ui.showNotification('DEBUG разблокирован (3x NEBULA → Пыль → D)', '#ff5da2');
         setTimeout(() => toggle.classList.remove('debug-revealed'), 3000);
-        localStorage.setItem(this.storageKey, '1');
+        this.persistVisibility(true);
     }
 
     hideToggle() {
@@ -213,16 +228,37 @@ class DebugSystem {
         const panel = document.getElementById('debugPanel');
         if(panel && !panel.classList.contains('hidden')) panel.classList.add('hidden');
         if(toggle) toggle.classList.remove('visible', 'debug-revealed');
-        localStorage.setItem(this.storageKey, '0');
+        this.persistVisibility(false);
     }
 
     restoreToggleState() {
         const toggle = document.getElementById('debugToggle');
         if(!toggle) return;
-        const saved = localStorage.getItem(this.storageKey);
-        if(saved === '1') {
-            toggle.classList.add('visible');
-        }
+        const saved = this.getSavedVisibility();
+        toggle.classList.toggle('visible', saved);
+    }
+
+    guardToggle() {
+        if(this.domObserver) this.domObserver.disconnect();
+        this.domObserver = new MutationObserver(() => {
+            if(!document.getElementById('debugToggle') || !document.getElementById('debugPanel')) {
+                this.createDOM();
+                this.restoreToggleState();
+            }
+        });
+        this.domObserver.observe(document.body, { childList: true });
+    }
+
+    persistVisibility(state) {
+        const val = state ? '1' : '0';
+        localStorage.setItem(this.storageKey, val);
+        sessionStorage.setItem(this.sessionKey, val);
+    }
+
+    getSavedVisibility() {
+        const sessionVal = sessionStorage.getItem(this.sessionKey);
+        const stored = sessionVal !== null ? sessionVal : localStorage.getItem(this.storageKey);
+        return stored === '1';
     }
 
     refreshStats() {

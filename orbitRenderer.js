@@ -62,7 +62,7 @@ class OrbitRenderer {
             pivot.style.height = '0';
             pivot.style.transformStyle = 'preserve-3d';
 
-            const needsTiltCompensation = shape === 'triangle' || shape === 'square' || shape === 'cube';
+            const needsTiltCompensation = shape === 'square' || shape === 'cube' || shape === 'pyramid';
             let pivotTransform = `translate(-50%, -50%) rotateZ(-${angle}deg)`;
             if (needsTiltCompensation) {
                 if (tiltY) pivotTransform += ` rotateY(${-tiltY}deg)`;
@@ -102,20 +102,39 @@ class OrbitRenderer {
             return cube;
         }
 
+        if (shape === 'pyramid') {
+            const pyramid = document.createElement('div');
+            pyramid.className = 'pyramid-wrap';
+            pyramid.style.width = `${size}px`;
+            pyramid.style.height = `${size}px`;
+            pyramid.style.setProperty('--size', `${size}px`);
+            pyramid.style.setProperty('--color', color);
+            pyramid.style.setProperty('--anim-duration', `${speed}s`);
+
+            [0, 90, 180, 270].forEach(yRot => {
+                const face = document.createElement('div');
+                face.className = 'pyramid-face';
+                face.style.setProperty('--y-rot', `${yRot}deg`);
+                pyramid.appendChild(face);
+            });
+
+            const base = document.createElement('div');
+            base.className = 'pyramid-base';
+            pyramid.appendChild(base);
+
+            return pyramid;
+        }
+
         const sat = document.createElement('div');
         sat.className = `satellite shape-${shape || 'circle'}`;
         sat.style.width = `${size}px`;
         sat.style.height = `${size}px`;
         sat.style.setProperty('--color', color);
 
-        if (shape === 'triangle') {
-            sat.style.transform = `translate(-50%, -50%) rotateX(${-tiltX}deg) rotateY(${-tiltY}deg)`;
-        } else {
-            sat.classList.add('face-camera', 'sphere-animation');
-            sat.style.setProperty('--anim-duration', `${speed}s`);
-            sat.style.setProperty('--tilt-x', `${-tiltX}deg`);
-            sat.style.setProperty('--tilt-y', `${-tiltY}deg`);
-        }
+        sat.classList.add('face-camera', 'sphere-animation');
+        sat.style.setProperty('--anim-duration', `${speed}s`);
+        sat.style.setProperty('--tilt-x', `${-tiltX}deg`);
+        sat.style.setProperty('--tilt-y', `${-tiltY}deg`);
 
         return sat;
     }

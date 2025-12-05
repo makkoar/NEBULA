@@ -14,6 +14,11 @@ class UI {
         };
 
         this.orbitRenderer = new OrbitRenderer(this.els.solar);
+
+        this.coronaBars = [];
+        this.coronaAnim = null;
+        this.coronaActive = false;
+        this.ejectionSparks = [];
     }
 
     init() {
@@ -284,10 +289,20 @@ class UI {
 
         const core = document.getElementById('coreButton');
         const coreWrapper = document.querySelector('.core-wrapper');
-        
-        core.className = 'the-core'; 
-        coreWrapper.className = 'core-wrapper'; 
-        core.innerHTML = ''; 
+
+        core.className = 'the-core';
+        coreWrapper.className = 'core-wrapper';
+        core.innerHTML = '';
+
+        const root = document.documentElement;
+        const isGiant = sys.id === 1;
+        root.style.setProperty('--core-noise-opacity', isGiant ? '0.85' : '0.7');
+        root.style.setProperty('--core-noise-speed', isGiant ? '12s' : '14s');
+
+        if (isGiant) {
+            coreWrapper.classList.add('wrap-giant');
+            core.classList.add('core-giant');
+        }
 
         // Применение классов типов систем
         if (sys.type === 'triple') {
@@ -313,12 +328,177 @@ class UI {
 
         const flare = document.getElementById('visFlare');
         const ring = document.getElementById('visRing');
+        const corona = document.getElementById('visCorona');
+        const ejection = document.getElementById('visEjection');
 
         const hasFlare = sys.visuals.some(v => v.target === 'visFlare' && ownedVisuals.includes(v.id));
         const hasRing = sys.visuals.some(v => v.target === 'visRing' && ownedVisuals.includes(v.id));
+        const hasCorona = sys.visuals.some(v => v.target === 'visCorona' && ownedVisuals.includes(v.id));
+        const hasEjection = sys.visuals.some(v => v.target === 'visEjection' && ownedVisuals.includes(v.id));
 
         if(flare) flare.style.opacity = hasFlare ? (sys.type === 'blackhole' ? 0.8 : 0.6) : 0;
         if(ring) ring.style.opacity = hasRing ? (sys.type === 'blackhole' ? 0.9 : 0.8) : 0;
+        if(corona) this.toggleCorona(hasCorona, sys.color);
+        if(ejection) this.toggleEjection(hasEjection, sys.color);
+    }
+
+    buildCorona() {
+        const corona = document.getElementById('visCorona');
+        if(!corona || corona.dataset.built) return;
+
+        corona.dataset.built = '1';
+        corona.innerHTML = '';
+
+        const glow = document.createElement('div');
+        glow.className = 'corona-glow';
+
+        const wave = document.createElement('div');
+        wave.className = 'corona-wave-ring';
+
+        const barsWrap = document.createElement('div');
+        barsWrap.className = 'corona-bars';
+
+        const bars = [];
+        const count = 48;
+        for(let i = 0; i < count; i++) {
+            const bar = document.createElement('span');
+            bar.style.setProperty('--i', i);
+            barsWrap.appendChild(bar);
+            bars.push(bar);
+        }
+
+        corona.appendChild(glow);
+        corona.appendChild(wave);
+        corona.appendChild(barsWrap);
+
+        this.coronaBars = bars;
+    }
+
+    toggleCorona(enabled, color) {
+        const corona = document.getElementById('visCorona');
+        if(!corona) return;
+
+        this.buildCorona();
+        corona.style.setProperty('--corona-color', color || 'var(--core-color)');
+        corona.classList.toggle('active', enabled);
+
+        if(enabled) {
+            if(!this.coronaActive) this.startCoronaAnimation();
+            this.coronaActive = true;
+        } else {
+            this.coronaActive = false;
+            this.stopCoronaAnimation();
+        }
+    }
+
+    startCoronaAnimation() {
+        if(this.coronaAnim) cancelAnimationFrame(this.coronaAnim);
+        if(!this.coronaBars || this.coronaBars.length === 0) return;
+
+        const bars = this.coronaBars;
+        const offsets = bars.map(() => Math.random() * Math.PI * 2);
+
+        const animate = (time) => {
+            const t = time * 0.0016;
+
+            for(let i = 0; i < bars.length; i++) {
+                const base = Math.sin(t * 0.9 + i * 0.32 + offsets[i]) * 0.35;
+
+                const prev = (i - 1 + bars.length) % bars.length;
+                const next = (i + 1) % bars.length;
+                const neighbor = (
+                    Math.sin(t * 0.85 + prev * 0.3 + offsets[prev]) +
+                    Math.sin(t * 0.85 + next * 0.3 + offsets[next])
+                ) * 0.18;
+
+                const slowWave = Math.sin(t * 0.25 + i * 0.08) * 0.28;
+                const height = 0.35 + base + neighbor + slowWave;
+                const clamped = Math.max(0.14, Math.min(0.95, height));
+
+                bars[i].style.setProperty('--bar-scale', clamped.toFixed(3));
+            }
+
+            this.coronaAnim = requestAnimationFrame(animate);
+        };
+
+        this.coronaAnim = requestAnimationFrame(animate);
+    }
+
+    stopCoronaAnimation() {
+        if(this.coronaAnim) cancelAnimationFrame(this.coronaAnim);
+        this.coronaAnim = null;
+
+        if(this.coronaBars && this.coronaBars.length > 0) {
+            this.coronaBars.forEach(b => b.style.setProperty('--bar-scale', 0.1));
+        }
+    }
+
+    buildEjection() {
+        const ejection = document.getElementById('visEjection');
+        if(!ejection || ejection.dataset.built) return;
+
+        ejection.dataset.built = '1';
+        ejection.innerHTML = '';
+
+        const plume = document.createElement('div');
+        plume.className = 'ejection-plume';
+
+        const arc = document.createElement('div');
+        arc.className = 'ejection-arc';
+
+        const jet = document.createElement('div');
+        jet.className = 'ejection-jet';
+
+        const rays = document.createElement('div');
+        rays.className = 'ejection-rays';
+
+        const sparksWrap = document.createElement('div');
+        sparksWrap.className = 'ejection-sparks';
+
+        const sparks = [];
+        const count = 42;
+
+        for(let i = 0; i < count; i++) {
+            const spark = document.createElement('span');
+            const angle = Math.random() * 360;
+            const distance = 120 + Math.random() * 120;
+            const duration = 2.2 + Math.random() * 1.6;
+
+            spark.style.setProperty('--angle', `${angle}deg`);
+            spark.style.setProperty('--dist', `${distance}%`);
+            spark.style.setProperty('--dur', `${duration.toFixed(2)}s`);
+            spark.style.setProperty('--delay', `${(-Math.random() * duration).toFixed(2)}s`);
+
+            sparksWrap.appendChild(spark);
+            sparks.push(spark);
+        }
+
+        const rayCount = 28;
+        for(let i = 0; i < rayCount; i++) {
+            const ray = document.createElement('span');
+            const jitter = (Math.random() * 12) - 6;
+            ray.style.setProperty('--angle', (i * (360 / rayCount) + jitter).toFixed(2));
+            ray.style.setProperty('--scale', (0.35 + Math.random() * 0.45).toFixed(2));
+            ray.style.setProperty('--delay', `${(Math.random() * 2.2).toFixed(2)}s`);
+            rays.appendChild(ray);
+        }
+
+        ejection.appendChild(plume);
+        ejection.appendChild(arc);
+        ejection.appendChild(jet);
+        ejection.appendChild(rays);
+        ejection.appendChild(sparksWrap);
+
+        this.ejectionSparks = sparks;
+    }
+
+    toggleEjection(enabled, color) {
+        const ejection = document.getElementById('visEjection');
+        if(!ejection) return;
+
+        this.buildEjection();
+        ejection.style.setProperty('--ejection-color', color || 'var(--core-color)');
+        ejection.classList.toggle('active', enabled);
     }
 	
     addOrbitObject(id) {
