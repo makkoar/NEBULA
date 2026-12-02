@@ -51,7 +51,7 @@
     <div class="core-section">
         <div class="hud">
             <div id="energyDisplay" class="energy-val">0.00</div>
-            <div class="eps-val">⚡ <span id="epsDisplay">0</span></div>
+            <div class="eps-val" title="Общая добыча (добыча текущей системы)">⚡ <span id="epsDisplay">0</span></div>
             
             <div class="system-badge-container">
                 <div class="system-badge">
@@ -77,7 +77,7 @@
             <!-- Спутник создается динамически в ui.js -->
 
             <div class="shockwave" id="coreShockwave"></div>
-            <div class="the-core" id="coreButton"></div>
+            <button type="button" class="the-core" id="coreButton" aria-label="Получить энергию"></button>
         </div>
     </div>
 
@@ -97,6 +97,10 @@
 
         <div id="buildingsPanel" class="panel-content"></div>
         <div id="upgradesPanel" class="panel-content hidden"></div>
+        <footer class="game-footer" id="gameFooter">
+            <span class="game-version" id="gameVersion" title="Версия игры"></span>
+            <a class="whats-new" href="demos/index.html" target="_blank" rel="noopener">Что нового?</a>
+        </footer>
     </div>
 </div>
 
@@ -163,7 +167,8 @@
         <div class="modal-body">
             <p style="color:#aaa; margin-bottom:20px; text-align:center;">
                 Улучшения вечны. Они сохраняются после Коллапса.<br>
-                Доступно Пыли: <span id="voidDustDisplay" style="color:var(--gold); font-weight:bold; font-size:1.2rem;">0</span> ✦
+                Доступно Пыли: <span id="voidDustDisplay" style="color:var(--gold); font-weight:bold; font-size:1.2rem;">0</span> ✦<br>
+                Каждая неизрасходованная единица пыли даёт +1% к добыче.
             </p>
             <div class="void-grid" id="voidGrid"></div>
         </div>
@@ -175,24 +180,26 @@
         <div class="modal-header" style="justify-content: center; background: rgba(50, 40, 0, 0.9);">
             <span class="modal-title" style="color: var(--gold);">ГРАВИТАЦИОННЫЙ КОЛЛАПС</span>
         </div>
-        <div style="padding: 30px;">
+        <div class="modal-body" style="padding: 22px 26px;">
             <p style="color: #eee; line-height: 1.6; font-size: 1.05rem;">
                 Вы собираетесь уничтожить свою звезду и текущую вселенную.
             </p>
-            <div style="text-align: left; background: rgba(255,255,255,0.05); padding: 15px; border-radius: 5px; margin: 20px 0; font-size: 0.9rem; color: #ccc;">
+            <div style="text-align: left; background: rgba(255,255,255,0.05); padding: 15px; border-radius: 5px; margin: 16px 0; font-size: 0.9rem; color: #ccc;">
                 <strong style="color: var(--danger)">ВЫ ПОТЕРЯЕТЕ:</strong><br>
                 • Всю энергию<br>
-                • Все структуры и обычные улучшения<br><br>
+                • Постройки, модификации, протоколы и исследования<br>
+                • Технологии, кроме Варп-Двигателя<br><br>
                 <strong style="color: var(--success)">ВЫ СОХРАНИТЕ:</strong><br>
                 • Улучшения Бездны<br>
-                • Открытые Звездные Системы<br>
-                • Текущую Космическую Пыль
+                • Доступ к карте и открытым системам<br>
+                • Артефакты и текущую Космическую Пыль
             </div>
 
-            <div style="background: rgba(255,215,0,0.1); padding: 20px; margin-bottom: 30px; border: 1px solid rgba(255,215,0,0.3); border-radius: 8px;">
+            <div style="background: rgba(255,215,0,0.1); padding: 16px; margin-bottom: 20px; border: 1px solid rgba(255,215,0,0.3); border-radius: 8px;">
                 <div style="color: #aaa; font-size:0.85rem; text-transform:uppercase; letter-spacing:2px; margin-bottom: 5px;">Награда за этот запуск</div>
                 <span style="font-size:3rem; color: var(--gold); font-family: 'Space Mono', monospace; text-shadow:0 0 20px rgba(255,215,0,0.5);" id="prestigePossible">0</span> 
                 <span style="font-size:1.5rem; color:var(--gold)">✦</span>
+                <div id="prestigeSystemBonus" style="color:#aaa; margin-top:5px;"></div>
             </div>
             
             <div style="display:flex; justify-content: center; gap:15px;">

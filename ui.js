@@ -22,6 +22,8 @@ class UI {
     }
 
     init() {
+        document.getElementById('gameVersion').textContent = `v${CONFIG.version}`;
+
         // Динамическое внедрение вкладки модификаций
         this.injectSystemTab();
 
@@ -33,7 +35,16 @@ class UI {
         this.renderResearch();
         
         const coreBtn = document.getElementById('coreButton');
-        if(coreBtn) coreBtn.addEventListener('mousedown', (e) => { game.clickCore(e); e.preventDefault(); });
+        coreBtn.addEventListener('click', event => {
+            if(event.detail > 0) {
+                game.clickCore(event);
+            } else {
+                const bounds = coreBtn.getBoundingClientRect();
+                game.clickCore({ clientX: bounds.x + bounds.width / 2, clientY: bounds.y + bounds.height / 2 });
+            }
+        });
+
+        document.querySelectorAll('.modal-overlay').forEach(modal => { modal.inert = true; });
         
         this.addSettingsButtons();
 
@@ -55,7 +66,7 @@ class UI {
             const panel = document.createElement('div');
             panel.id = 'systemPanel';
             panel.className = 'panel-content hidden';
-            shopSection.appendChild(panel);
+            shopSection.insertBefore(panel, document.getElementById('gameFooter'));
         }
     }
 
@@ -92,6 +103,8 @@ class UI {
         
         const pGain = game.getPrestigeGain();
         document.getElementById('prestigePossible').textContent = format(pGain);
+        const system = CONFIG.systems[game.state.currentSystem];
+        document.getElementById('prestigeSystemBonus').textContent = `${system.name} · Пыль ×${system.dMult}`;
         
         if(pGain > 0) this.els.prestigeBtn.classList.remove('hidden');
         else this.els.prestigeBtn.classList.add('hidden');
@@ -724,23 +737,24 @@ class UI {
     renderMap() {
         const grid = document.getElementById('mapGrid');
         grid.innerHTML = '';
-        const hasWarp = game.state.upgrades.includes('sys_exp');
+        const hasWarp = game.hasMapAccess();
 
         CONFIG.systems.forEach(sys => {
             const isUnlocked = game.state.unlockedSystems.includes(sys.id);
             const isActive = game.state.currentSystem === sys.id;
-            const cost = sys.id * 1000; 
+            const cost = game.getSystemUnlockCost(sys.id);
+            const canUnlock = hasWarp && game.state.dust >= cost;
             
             const art = CONFIG.artifacts.find(a => a.systemId === sys.id);
             const hasArt = art && game.state.artifacts.includes(art.id);
 
             const div = document.createElement('div');
-            div.className = `star-system-card ${isActive ? 'active-sys' : ''} ${!isUnlocked ? 'locked' : ''}`;
+            div.className = `star-system-card ${isActive ? 'active-sys' : ''} ${!isUnlocked && !canUnlock ? 'locked' : ''}`;
             
             let btnHtml = '';
             if(isActive) btnHtml = '<div style="color:var(--success); font-weight:bold; margin-top:10px;">[ ТЕКУЩАЯ ]</div>';
             else if(isUnlocked) btnHtml = `<button style="margin-top:10px; padding:5px 15px; cursor:pointer;" onclick="game.travelTo(${sys.id})">ПРЫЖОК</button>`;
-            else if(hasWarp) btnHtml = `<button style="margin-top:10px; padding:5px 15px; cursor:pointer; border:1px solid var(--gold); color:var(--gold); background:transparent;" onclick="game.unlockSystem(${sys.id}, ${cost})">ИЗУЧИТЬ (${cost} ✦)</button>`;
+            else if(hasWarp) btnHtml = `<button style="margin-top:10px; padding:5px 15px; cursor:pointer; border:1px solid var(--gold); color:var(--gold); background:transparent;" onclick="game.unlockSystem(${sys.id})" ${canUnlock ? '' : 'disabled'}>ИЗУЧИТЬ (${cost} ✦)</button>`;
             else btnHtml = '<div style="margin-top:10px; font-size:0.8rem;">НЕИЗВЕСТНО</div>';
 
             div.innerHTML = `
@@ -819,7 +833,7 @@ class UI {
                     ${u.desc} <br> <span style="color:var(--success)">${bonusDesc}</span>
                 </p>
                 ${!isMax ? 
-                    `<button style="width:100%; padding:5px; background:var(--void); border:none; color:white; font-weight:bold; cursor:pointer;" onclick="game.buy('void', '${u.id}')">
+                    `<button style="width:100%; padding:5px; background:var(--void); border:none; color:white; font-weight:bold; cursor:pointer;" onclick="game.buy('void', '${u.id}')" ${game.state.dust < cost ? 'disabled' : ''}>
                         УЛУЧШИТЬ (${format(cost)} ✦)
                     </button>` : 
                     `<button style="width:100%; padding:5px; background:transparent; border:1px solid #555; color:#555; cursor:default;">МАКСИМУМ</button>`
@@ -889,6 +903,8 @@ class UI {
         });
 
         el.onmousedown = (e) => {
+            if(e.button !== 0) return;
+            el.onmousedown = null;
             e.preventDefault();
             e.stopPropagation();
             
@@ -943,13 +959,22 @@ class UI {
     }
 
     openModal(id) {
-        if(id === 'mapModal' && !game.state.upgrades.includes('sys_exp')) {
+        if(id === 'mapModal' && !game.hasMapAccess()) {
             alert("МОДУЛЬ НЕ НАЙДЕН. ТРЕБУЕТСЯ: Варп-Двигатель (в улучшениях).");
             return;
         }
-        document.getElementById(id).classList.add('open');
+        if(id === 'mapModal') this.renderMap();
+        if(id === 'voidModal') this.renderVoidShop();
+        const modal = document.getElementById(id);
+        modal.inert = false;
+        modal.classList.add('open');
     }
-    closeModal(id) { document.getElementById(id).classList.remove('open'); }
+
+    closeModal(id) {
+        const modal = document.getElementById(id);
+        modal.inert = true;
+        modal.classList.remove('open');
+    }
 }
 
 class Starfield {
@@ -958,7 +983,7 @@ class Starfield {
         this.ctx = this.c.getContext('2d');
         this.stars = [];
         this.resize();
-        window.onresize = () => this.resize();
+        window.addEventListener('resize', () => this.resize());
         this.loop();
     }
     resize() { this.c.width=window.innerWidth; this.c.height=window.innerHeight; this.initStars();}
@@ -990,7 +1015,7 @@ class ParticleSystem {
         this.ctx = this.c.getContext('2d');
         this.p = [];
         this.resize();
-        window.onresize = () => this.resize();
+        window.addEventListener('resize', () => this.resize());
         this.loop();
     }
     resize() { this.c.width=window.innerWidth; this.c.height=window.innerHeight; }

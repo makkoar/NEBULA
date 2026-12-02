@@ -15,8 +15,7 @@ class Game {
         this.particles = null;
         this.lastTime = Date.now();
         this.anomalyTimer = 20; 
-        this.autoClickTimer = 0;
-        this.stasisBuffer = 0;
+        this.saveBlocked = false;
 
         this.buyMult = 1;
     }
@@ -53,6 +52,7 @@ class Game {
             upgrades: [],      // Глобальные технологии
             modules: {},       // Состояние модулей (unlocked, cd)
             activeModules: {}, // Активные эффекты модулей
+            stasisBuffer: 0,
             achievements: [], 
             voidUpgrades: {},  // Улучшения Бездны
             artifacts: [],     // Найденные артефакты
@@ -65,28 +65,17 @@ class Game {
 
     init() {
         this.load();
-        
-        // Проверка миграции: если в сохранении старая структура (нет systemsData), делаем сброс с сохранением энергии
-        if (!this.state.systemsData || Object.keys(this.state.systemsData).length === 0) {
-            console.warn("Save structure mismatch. Migrating to Galactic Network structure...");
-            const oldEnergy = this.state.energy || 0;
-            const oldDust = this.state.dust || 0;
-            const oldVoid = this.state.voidUpgrades || {};
-            
-            this.state = this.getEmptyState();
-            this.state.energy = oldEnergy;
-            this.state.dust = oldDust;
-            this.state.voidUpgrades = oldVoid;
-        }
 
+        this.lastTime = Date.now();
+        this.recalc(this.lastTime);
         // Применяем визуал текущей системы при старте
         const sys = CONFIG.systems[this.state.currentSystem];
         if(ui) {
             ui.init();
             ui.applySystemVisuals(sys);
+            ui.updateFast();
         }
         
-        this.recalc();
         if(ui) ui.rebuildOrbits();
         
         // Главный цикл
@@ -94,14 +83,14 @@ class Game {
         
         setInterval(() => this.save(), 15000);
         setInterval(() => this.checkAchievements(), 1000);
+        window.addEventListener('pagehide', () => this.save());
     }
 
-    recalc() {
+    recalc(now = Date.now()) {
         // 1. Базовые глобальные модификаторы (Артефакты, Бездна)
         let artGlobal = 1;
         let artClick = 1;
         let artCritMult = 0;
-        let artDiscount = 1;
 
         CONFIG.artifacts.forEach(art => {
             if(this.state.artifacts.includes(art.id)) {
@@ -123,9 +112,16 @@ class Game {
             const u = CONFIG.upgrades.find(x => x.id === uid);
             if(u && u.type === 'global') techGlobal *= u.multiplier;
         });
+        CONFIG.research.forEach(r => {
+            if(r.type === 'global' && this.state.achievements.includes(r.id)) techGlobal *= r.mult;
+        });
+
+        let globalMult = techGlobal * artGlobal * voidGlobal * (1 + this.state.dust * 0.01);
+        if(this.isActive('m_overcharge', now)) globalMult *= 5;
 
         // 3. РАСЧЕТ ДОБЫЧИ ПО ВСЕМ СИСТЕМАМ (Галактическая сеть)
         let totalProd = 0;
+        this.currentSystemProd = 0;
         
         this.state.unlockedSystems.forEach(sysId => {
             const sysConfig = CONFIG.systems.find(s => s.id === sysId);
@@ -158,24 +154,13 @@ class Game {
             
             // Сохраняем добычу ТЕКУЩЕЙ системы для отображения в UI (чтобы игрок видел вклад того, где он находится)
             if(sysId === this.state.currentSystem) {
-                // Локальная добыча тоже получает глобальные бонусы в итоговом зачете, 
-                // но для UI можем показать "грязный" или "чистый" доход. Покажем полный.
-                this.currentSystemProd = sysFinal * techGlobal * artGlobal * voidGlobal * (1 + this.state.dust * 0.01);
+                this.currentSystemProd = sysFinal * globalMult;
             }
 
             totalProd += sysFinal;
         });
 
-        // 4. Применяем глобальные множители к сумме всех систем
-        let g = techGlobal * artGlobal * voidGlobal;
-
-        // Модули (например, Overcharge x5)
-        if(this.isActive('m_overcharge')) g *= 5;
-        
-        // Бонус от Пыли (Престиж)
-        g *= (1 + this.state.dust * 0.01);
-
-        this.prod = totalProd * g;
+        this.prod = totalProd * globalMult;
 
         // 5. Сила клика
         let c = 1;
@@ -205,53 +190,61 @@ class Game {
 
     loop() {
         const now = Date.now();
-        const dt = (now - this.lastTime) / 1000;
-        this.lastTime = now;
-
-        // Обработка искажения времени (модуль Warp)
-        let timeMult = 1;
-        if(this.isActive('m_warp')) timeMult = 10;
-        const effectiveDt = dt * timeMult;
-
-        if(dt > 0) { 
-            // Логика Стазиса
-            if(this.isActive('m_stasis')) {
-                this.stasisBuffer += this.prod * effectiveDt;
-            } else {
-                this.addEnergy(this.prod * effectiveDt);
-                this.handleAnomalies(Math.min(dt, 5)); 
-                this.handleAutoClick(effectiveDt);
-            }
-        }
-
-        // Проверка таймеров модулей
-        let recalcNeeded = false;
-        for(let id in this.state.activeModules) {
-            if(now > this.state.activeModules[id]) {
-                // Если закончился Стазис
-                if(id === 'm_stasis') {
-                    const reward = this.stasisBuffer * 3;
-                    this.addEnergy(reward);
-                    ui.floatText(`СТАЗИС: +${format(reward)}`, true, window.innerWidth/2, window.innerHeight/2);
-                    this.stasisBuffer = 0;
-                }
-                delete this.state.activeModules[id];
-                recalcNeeded = true;
-            }
-        }
-        if(recalcNeeded) {
-            this.recalc();
-            ui.updateModulesVisuals();
-        }
-
+        this.advanceTime(now);
         ui.updateModulesVisuals();
         requestAnimationFrame(() => this.loop());
     }
 
+    advanceTime(now) {
+        if(now < this.lastTime) return;
+
+        let cursor = this.lastTime;
+        let anomalyTime = 0;
+        while(true) {
+            let next = now;
+            let expired = false;
+            for(const [id, end] of Object.entries(this.state.activeModules)) {
+                if(end > cursor) {
+                    next = Math.min(next, end);
+                    continue;
+                }
+
+                delete this.state.activeModules[id];
+                expired = true;
+                if(id === 'm_stasis') {
+                    const reward = this.state.stasisBuffer * 3;
+                    this.state.stasisBuffer = 0;
+                    this.addEnergy(reward);
+                    if(reward > 0) {
+                        ui.floatText(`СТАЗИС: +${format(reward)}`, true, window.innerWidth / 2, window.innerHeight / 2);
+                    }
+                }
+            }
+            if(expired) this.recalc(cursor);
+            if(cursor === now) break;
+
+            const seconds = (next - cursor) / 1000;
+            const timeMult = this.isActive('m_warp', cursor) ? 10 : 1;
+            const gain = this.prod * seconds * timeMult;
+            if(this.isActive('m_stasis', cursor)) {
+                this.state.stasisBuffer += gain;
+            } else {
+                this.addEnergy(gain);
+                anomalyTime += seconds;
+            }
+            cursor = next;
+        }
+        this.lastTime = now;
+        if(anomalyTime > 0) this.handleAnomalies(Math.min(anomalyTime, 5));
+    }
+
     addEnergy(amt) {
-        if(isNaN(amt)) return;
-        this.state.energy += amt;
-        this.state.totalEnergy += amt;
+        if(!Number.isFinite(amt) || amt <= 0) return;
+        const energy = this.state.energy + amt;
+        const totalEnergy = this.state.totalEnergy + amt;
+        if(!Number.isFinite(energy) || !Number.isFinite(totalEnergy)) return;
+        this.state.energy = energy;
+        this.state.totalEnergy = totalEnergy;
         ui.updateFast();
     }
 
@@ -279,11 +272,6 @@ class Game {
                 ui.renderMap();
             }
         }
-    }
-
-    handleAutoClick(dt) {
-        // Если есть автокликер из Бездны (можно добавить позже в конфиг)
-        // Пока оставим заглушку или логику, если она была
     }
 
     clickCore(e, silent = false) {
@@ -442,6 +430,7 @@ class Game {
 
         if(success) {
             this.recalc();
+            ui.updateFast();
             ui.updateButtons(); 
             ui.renderShop(); // Перерисовать магазин (например, чтобы скрыть купленное улучшение)
         }
@@ -450,9 +439,10 @@ class Game {
     // --- MODULES ---
     unlockModule(id) {
         const m = CONFIG.modules.find(x => x.id === id);
-        if(this.state.energy >= m.unlockCost && !this.state.modules[id]) {
+        if(m && this.state.energy >= m.unlockCost && !this.state.modules[id]) {
             this.state.energy -= m.unlockCost;
             this.state.modules[id] = { unlocked: true, cd: 0 };
+            ui.updateFast();
             ui.renderModules();
             ui.showNotification(`МОДУЛЬ УСТАНОВЛЕН: ${m.name}`);
         }
@@ -463,7 +453,8 @@ class Game {
         const mState = this.state.modules[id];
         const mConf = CONFIG.modules.find(x => x.id === id);
         
-        if(!mState || !mState.unlocked || now < mState.cd) return;
+        if(!mConf || !mState || !mState.unlocked || now < mState.cd) return;
+        this.advanceTime(now);
 
         let activated = false;
         
@@ -487,8 +478,8 @@ class Game {
         }
     }
 
-    isActive(id) {
-        return this.state.activeModules[id] && this.state.activeModules[id] > Date.now();
+    isActive(id, now = Date.now()) {
+        return (this.state.activeModules[id] || 0) > now;
     }
 
     // --- RESEARCH ---
@@ -524,50 +515,44 @@ class Game {
     // --- PRESTIGE ---
     getPrestigeGain() {
         if(this.state.totalEnergy < 1000000) return 0;
-        
-        // Формула: sqrt(TotalEnergy / 1M)
-        let base = Math.sqrt(this.state.totalEnergy / 1000000);
-        
-        // Бонус от Бездны
-        const vLvl = this.state.voidUpgrades['v_dust'] || 0;
-        base *= (1 + vLvl * 0.1);
-
-        return Math.floor(base);
+        const system = CONFIG.systems[this.state.currentSystem];
+        return Math.floor(Math.sqrt(this.state.totalEnergy / 1000000) * system.dMult);
     }
 
     doPrestige() {
         const gain = this.getPrestigeGain();
+        if(gain <= 0) return;
         
-        // Сохраняем то, что должно пережить сброс
-        const savedVoid = this.state.voidUpgrades;
-        const savedSystems = this.state.unlockedSystems; // Системы остаются открытыми (Галактическая сеть)
-        const savedDust = this.state.dust + gain;
-        const savedArtifacts = this.state.artifacts; 
-        
-        // Полный сброс состояния
-        this.state = this.getEmptyState();
-        
-        // Восстанавливаем сохраненное
-        this.state.voidUpgrades = savedVoid;
-        this.state.unlockedSystems = savedSystems;
-        this.state.dust = savedDust;
-        this.state.artifacts = savedArtifacts;
+        const nextState = this.getEmptyState();
+        nextState.voidUpgrades = this.state.voidUpgrades;
+        nextState.unlockedSystems = this.state.unlockedSystems;
+        nextState.dust = this.state.dust + gain;
+        nextState.artifacts = this.state.artifacts;
+        if(this.hasMapAccess()) nextState.upgrades.push('sys_exp');
+        nextState.energy = (nextState.voidUpgrades.v_start || 0) * 5000;
 
-        // Стартовый бонус энергии от Бездны
-        const startLvl = this.state.voidUpgrades['v_start'] || 0;
-        if(startLvl > 0) this.state.energy = startLvl * 5000;
-
-        this.save();
-        location.reload();
+        this.replaceSave(nextState);
     }
 
     // --- TRAVEL & SYSTEM LOGIC ---
+    hasMapAccess() {
+        return this.state.upgrades.includes('sys_exp') || this.state.unlockedSystems.length > 1;
+    }
+
+    getSystemUnlockCost(id) {
+        return id * 1000;
+    }
+
     travelTo(sysId) {
+        if(!this.state.unlockedSystems.includes(sysId)) return;
+        this.advanceTime(Date.now());
         this.state.currentSystem = sysId;
+        this.recalc();
         
         // Затемнение экрана для эффекта перехода
         document.body.style.filter = "brightness(0)";
         setTimeout(() => {
+            if(this.state.currentSystem !== sysId) return;
             if(ui) {
                 const sys = CONFIG.systems[sysId];
                 
@@ -581,85 +566,156 @@ class Game {
                 ui.renderMap();
                 ui.renderShop(); 
                 ui.updateButtons();
-                
-                // Если открыта панель модификаций, обновить и её
-                const sysPanel = document.getElementById('systemPanel');
-                if(sysPanel && !sysPanel.classList.contains('hidden')) {
-                    ui.renderShop(); // renderShop обновляет и systemPanel
-                }
             }
-            this.recalc();
-            document.body.style.filter = "brightness(1)";
+            document.body.style.filter = "";
         }, 500);
     }
 
-    unlockSystem(id, cost) {
-        if(this.state.dust >= cost) {
-            this.state.dust -= cost;
-            this.state.unlockedSystems.push(id);
-            // systemsData уже инициализирована в getEmptyState, 
-            // но на всякий случай можно проверить
-            if(!this.state.systemsData[id]) {
-                // Инициализация, если вдруг (хотя не должно)
-                this.state = this.getEmptyState(); // Опасно, лучше сделать проверку в init
-            }
-            
-            ui.renderMap();
-        }
+    unlockSystem(id) {
+        if(!this.hasMapAccess() || !this.state.systemsData[id] || this.state.unlockedSystems.includes(id)) return;
+        const cost = this.getSystemUnlockCost(id);
+        if(this.state.dust < cost) return;
+
+        this.state.dust -= cost;
+        this.state.unlockedSystems.push(id);
+        this.recalc();
+        ui.updateSlow();
+        ui.renderMap();
     }
 
-    // --- SAVE / LOAD ---
     save() {
-        this.state.lastSaveTime = Date.now();
-        localStorage.setItem('nebula_evo_save_v2', btoa(JSON.stringify(this.state)));
+        if(this.saveBlocked) return;
+        try {
+            this.writeSave(this.state);
+        } catch {
+            this.saveBlocked = true;
+            ui.showNotification('Не удалось сохранить игру. Скопируйте код текущего прогресса через экспорт.');
+        }
     }
 
     load() {
-        const d = localStorage.getItem('nebula_evo_save_v2');
-        if(d) {
-            try {
-                this.importState(atob(d));
-            } catch(e) { console.error("Save Corrupt"); }
-        }
-    }
-
-    importState(jsonStr) {
         try {
-            const p = JSON.parse(jsonStr);
-            // Объединяем состояния. Глубокое слияние для systemsData важно.
-            this.state = { 
-                ...this.state, 
-                ...p,
-                systemsData: { ...this.state.systemsData, ...(p.systemsData || {}) }
-            };
-        } catch(e) {
-            console.error(e);
-            alert("Ошибка импорта сохранения.");
+            const code = localStorage.getItem('nebula_evo_save_v2');
+            if(code) this.state = this.decodeSave(code);
+        } catch {
+            this.saveBlocked = true;
+            ui.showNotification('Не удалось загрузить сохранение. Автосохранение приостановлено.');
         }
     }
 
-    exportSave() {
-        this.save();
-        const str = localStorage.getItem('nebula_evo_save_v2');
-        navigator.clipboard.writeText(str).then(() => {
+    decodeSave(code) {
+        const text = code.trim();
+        const saved = JSON.parse(text.startsWith('{') ? text : atob(text));
+        const invalid = () => new Error('В сохранении обнаружены некорректные данные.');
+        const record = (value = {}) => {
+            if(!value || typeof value !== 'object' || Array.isArray(value)) throw invalid();
+            return value;
+        };
+        const number = (value = 0) => {
+            if(!Number.isFinite(value) || value < 0) throw invalid();
+            return value;
+        };
+        const count = (value, max = Number.MAX_SAFE_INTEGER) => {
+            const result = number(value);
+            if(!Number.isSafeInteger(result)) throw invalid();
+            return Math.min(result, max);
+        };
+        const ids = (value = [], items) => {
+            if(!Array.isArray(value)) throw invalid();
+            return items.filter(item => value.includes(item.id)).map(item => item.id);
+        };
+        record(saved);
+        if(!Object.hasOwn(saved, 'energy')) throw invalid();
+
+        const state = this.getEmptyState();
+        state.energy = number(saved.energy);
+        state.totalEnergy = number(saved.totalEnergy ?? state.energy);
+        state.dust = number(saved.dust);
+        state.upgrades = ids(saved.upgrades, CONFIG.upgrades);
+        state.achievements = ids(saved.achievements, CONFIG.research);
+        state.artifacts = ids(saved.artifacts, CONFIG.artifacts);
+        state.unlockedSystems = ids([0, ...ids(saved.unlockedSystems, CONFIG.systems)], CONFIG.systems);
+        if(state.unlockedSystems.includes(saved.currentSystem)) state.currentSystem = saved.currentSystem;
+
+        const systems = record(saved.systemsData);
+        for(const system of CONFIG.systems) {
+            const data = record(systems[system.id]);
+            const buildings = record(data.buildings);
+            const target = state.systemsData[system.id];
+            target.visuals = ids(data.visuals, system.visuals);
+            for(const building of system.buildings) {
+                target.buildings[building.id] = count(buildings[building.id]);
+            }
+        }
+
+        const voidUpgrades = record(saved.voidUpgrades);
+        for(const upgrade of CONFIG.voidUpgrades) {
+            const level = count(voidUpgrades[upgrade.id], upgrade.max);
+            if(level > 0) state.voidUpgrades[upgrade.id] = level;
+        }
+
+        const modules = record(saved.modules);
+        const activeModules = record(saved.activeModules);
+        for(const module of CONFIG.modules) {
+            if(!record(modules[module.id]).unlocked) continue;
+            state.modules[module.id] = { unlocked: true, cd: number(modules[module.id].cd) };
+            const end = number(activeModules[module.id]);
+            if(module.duration > 0 && end > 0) state.activeModules[module.id] = end;
+        }
+        if(state.activeModules.m_stasis) state.stasisBuffer = number(saved.stasisBuffer);
+        return state;
+    }
+
+    writeSave(state) {
+        state.lastSaveTime = Date.now();
+        localStorage.setItem('nebula_evo_save_v2', btoa(JSON.stringify(state)));
+    }
+
+    replaceSave(state) {
+        try {
+            this.writeSave(state);
+        } catch {
+            alert('Не удалось записать сохранение. Текущий прогресс сохранён в открытой игре.');
+            return;
+        }
+        this.state = state;
+        this.saveBlocked = true;
+        location.reload();
+    }
+
+    async exportSave() {
+        const code = btoa(JSON.stringify(this.state));
+        try {
+            await navigator.clipboard.writeText(code);
             alert("Код сохранения скопирован в буфер обмена!");
-        }).catch(() => {
-            prompt("Скопируйте этот код:", str);
-        });
+        } catch {
+            prompt("Скопируйте этот код:", code);
+        }
     }
 
     importSavePrompt() {
         const str = prompt("Вставьте код сохранения (перезапишет текущий прогресс):");
-        if(str) {
-            this.importState(str);
-            this.save();
-            location.reload();
+        if(!str?.trim()) return;
+
+        let state;
+        try {
+            state = this.decodeSave(str);
+        } catch {
+            alert('Не удалось прочитать код сохранения. Текущий прогресс сохранён.');
+            return;
         }
+        this.replaceSave(state);
     }
 
     hardReset() {
         if(confirm('ВНИМАНИЕ: Это полностью удалит сохранение. Продолжить?')) {
-            localStorage.removeItem('nebula_evo_save_v2');
+            try {
+                localStorage.removeItem('nebula_evo_save_v2');
+            } catch {
+                alert('Не удалось удалить сохранение.');
+                return;
+            }
+            this.saveBlocked = true;
             location.reload();
         }
     }

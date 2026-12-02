@@ -10,12 +10,14 @@ function format(n, fixed = false) {
 }
 
 const CONFIG = {
+    version: '1.0.1',
+
     // Глобальные улучшения (действуют на всё)
     upgrades: [
         { id: 'c1', name: 'Гидравлика', cost: 500, type: 'click', multiplier: 2, desc: 'Сила клика x2', icon: '👆' },
         { id: 'c_crit', name: 'Линзы', cost: 2500, type: 'crit_chance', val: 0.1, desc: '+10% Шанс крита', icon: '🔍' },
         { id: 'all_u1', name: 'Оверклок', cost: 500000, type: 'global', multiplier: 1.2, desc: 'Глобальная добыча +20%', icon: '⚡' },
-        { id: 'sys_exp', name: 'Варп-Двигатель', cost: 1000000, type: 'unlock_map', desc: 'Доступ к Карте', icon: '🚀' }
+        { id: 'sys_exp', name: 'Варп-Двигатель', cost: 1000000, type: 'unlock_map', desc: 'Доступ к карте сохраняется после коллапса', icon: '🚀' }
     ],
     
     // Модули (способности)

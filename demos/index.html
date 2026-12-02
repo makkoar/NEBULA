@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Что нового в NEBULA?</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <main>
+        <header class="page-heading">
+            <p class="brand">NEBULA</p>
+            <h1>Что нового?</h1>
+        </header>
+        <div class="tabs release-tabs" id="releaseTabs" role="tablist" aria-label="Версии"></div>
+        <section class="release" id="releasePanel" role="tabpanel">
+            <h2 id="releaseTitle"></h2>
+            <p class="muted" id="releaseSummary"></p>
+            <div class="tabs scenario-tabs" id="scenarioTabs" aria-label="Сценарии"></div>
+            <section class="scenario" id="scenarioPanel" aria-labelledby="scenarioTitle">
+                <h3 id="scenarioTitle"></h3>
+                <p class="muted" id="scenarioDescription"></p>
+                <div id="scenarioBody"></div>
+            </section>
+            <details class="notes">
+                <summary>Остальные изменения</summary>
+                <ul id="releaseNotes"></ul>
+            </details>
+        </section>
+    </main>
+    <script src="versions/1.0.1/demo.js"></script>
+    <script src="viewer.js"></script>
+</body>
+</html>
