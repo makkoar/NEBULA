@@ -14,7 +14,6 @@ class Game {
         this.starfield = null;
         this.particles = null;
         this.lastTime = Date.now();
-        this.anomalyTimer = 20; 
         this.saveBlocked = false;
 
         this.buyMult = 1;
@@ -59,6 +58,13 @@ class Game {
             
             currentSystem: 0,
             unlockedSystems: [0],
+            /** Состояние ближайшей кометы в забеге. */
+            comet: {
+                /** Признак первой кометы в забеге. */
+                first: true,
+                /** Секунды до появления или null до первой постройки. */
+                remaining: null
+            },
             lastSaveTime: Date.now()
         };
     }
@@ -248,12 +254,24 @@ class Game {
         ui.updateFast();
     }
 
+    /**
+     * Отсчитывает время до появления кометы.
+     * @param {number} dt Прошедшее игровое время в секундах.
+     * @returns {void}
+     */
     handleAnomalies(dt) {
-        this.anomalyTimer -= dt;
-        if(this.anomalyTimer <= 0) {
-            this.anomalyTimer = 60 + Math.random() * 120; 
-            ui.spawnAnomaly();
-        }
+        const comet = this.state.comet;
+        if (comet.remaining === null) return;
+
+        comet.remaining -= dt;
+        if (comet.remaining > 0) return;
+
+        const isFirst = comet.first;
+        const { intervalMin, intervalMax } = CONFIG.comet;
+        comet.first = false;
+        comet.remaining = intervalMin + Math.random() * (intervalMax - intervalMin);
+        this.save();
+        ui.spawnAnomaly(isFirst);
     }
 
     trySpawnArtifact() {
@@ -377,7 +395,10 @@ class Game {
                     // Обновляем количество в данных системы
                     this.state.systemsData[sysId].buildings[id] = 
                         (this.state.systemsData[sysId].buildings[id] || 0) + calc.count;
-                    
+                    if (this.state.comet.remaining === null) {
+                        this.state.comet.remaining = CONFIG.comet.firstDelay;
+                    }
+
                     ui.addOrbitObject(id); // Обновляем орбиту
                     success = true;
                 }
@@ -531,6 +552,7 @@ class Game {
         if(this.hasMapAccess()) nextState.upgrades.push('sys_exp');
         nextState.energy = (nextState.voidUpgrades.v_start || 0) * 5000;
         nextState.systemsData[nextState.currentSystem].buildings[CONFIG.starterSatelliteId] = 1;
+        nextState.comet.remaining = CONFIG.comet.firstDelay;
 
         this.replaceSave(nextState);
     }
@@ -647,6 +669,16 @@ class Game {
             for(const building of system.buildings) {
                 target.buildings[building.id] = count(buildings[building.id]);
             }
+        }
+
+        if (Object.hasOwn(saved, 'comet')) {
+            const comet = record(saved.comet);
+            if (typeof comet.first !== 'boolean') throw invalid();
+            state.comet.first = comet.first;
+            state.comet.remaining = comet.remaining === null ? null : number(comet.remaining);
+        } else if (Object.values(state.systemsData).some(data => Object.values(data.buildings).some(count => count > 0))) {
+            state.comet.first = false;
+            state.comet.remaining = CONFIG.comet.intervalMin;
         }
 
         const voidUpgrades = record(saved.voidUpgrades);

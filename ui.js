@@ -22,6 +22,9 @@ class UI {
     }
 
     init() {
+        if (window.location.protocol === 'file:') {
+            document.getElementById('whatsNewLink').href = 'whatnew/index.html';
+        }
         document.getElementById('gameVersion').textContent = `v${CONFIG.version}`;
 
         // Динамическое внедрение вкладки модификаций
@@ -678,78 +681,75 @@ class UI {
     renderModules() {
         const c = document.getElementById('modulesContainer');
         if(!c) return;
-        c.innerHTML = '';
+        const focusedId = c.contains(document.activeElement) ? document.activeElement.id : '';
+        c.replaceChildren();
         
         CONFIG.modules.forEach(m => {
             const mState = game.state.modules[m.id];
             const isUnlocked = mState && mState.unlocked;
-            
-            const btn = document.createElement('div');
-            
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'module-btn';
+            btn.id = `btn-${m.id}`;
+
             if(!isUnlocked) {
-                btn.className = 'module-btn';
-                btn.style.opacity = 0.6;
                 btn.innerHTML = `
-                    <div class="module-text">
-                        <span style="font-weight:bold">🔒 ${m.name}</span>
-                        <div class="module-desc">${m.desc}</div>
-                        <span style="font-size:0.75rem; color:var(--gold); margin-top:5px;">
-                            Цена: ${format(m.unlockCost)} ⚡
-                        </span>
-                    </div>`;
+                    <span class="module-text">
+                        <strong>${m.name}</strong>
+                        <span class="module-desc">${m.desc}</span>
+                        <span class="module-cost">Цена: ${format(m.unlockCost)} ⚡</span>
+                    </span>`;
                 btn.onclick = () => game.unlockModule(m.id);
             } else {
-                btn.className = 'module-btn';
-                btn.id = `btn-${m.id}`;
                 btn.innerHTML = `
-                    <div class="active-overlay"></div>
-                    <div class="cd-overlay"></div>
-                    <div class="module-text">
-                        <span style="font-weight:bold">${m.name}</span>
-                        <div class="module-desc">${m.desc}</div>
-                        <span class="module-timer" style="margin-top:3px; color:#fff;">ГОТОВ</span>
-                    </div>
+                    <span class="active-overlay"></span>
+                    <span class="cd-overlay"></span>
+                    <span class="module-text">
+                        <strong>${m.name}</strong>
+                        <span class="module-desc">${m.desc}</span>
+                        <span class="module-timer"></span>
+                    </span>
                 `;
                 btn.onclick = () => game.activateModule(m.id);
             }
             c.appendChild(btn);
         });
+        this.updateModulesVisuals();
+        if (focusedId) document.getElementById(focusedId)?.focus({ preventScroll: true });
     }
 
     updateModulesVisuals() {
         const now = Date.now();
         CONFIG.modules.forEach(m => {
             const mState = game.state.modules[m.id];
-            if(mState && mState.unlocked) {
-                const el = document.getElementById(`btn-${m.id}`);
-                if(!el) return;
+            const el = document.getElementById(`btn-${m.id}`);
+            if (!el) return;
 
-                const isActive = game.isActive(m.id);
-                const ov = el.querySelector('.active-overlay');
-                
-                if(isActive) {
-                    el.classList.add('active-skill');
-                    if(ov) ov.style.opacity = 0.3;
-                } else {
-                    el.classList.remove('active-skill');
-                    if(ov) ov.style.opacity = 0;
+            if (!mState?.unlocked) {
+                const missing = Math.max(0, Math.ceil(m.unlockCost - game.state.energy));
+                el.disabled = missing > 0;
+                el.classList.toggle('can-unlock', !el.disabled);
+                if (m.id === 'm_overcharge') {
+                    const cost = el.querySelector('.module-cost');
+                    const label = missing
+                        ? `До открытия ${format(missing)} ⚡`
+                        : `Открыть за ${format(m.unlockCost)} ⚡`;
+                    if (cost.textContent !== label) cost.textContent = label;
                 }
-
-                const cdRem = Math.max(0, mState.cd - now);
-                const bar = el.querySelector('.cd-overlay');
-                const txt = el.querySelector('.module-timer');
-                
-                if(cdRem > 0) {
-                    el.classList.add('cooldown');
-                    const pct = (cdRem / (m.cd * 1000)) * 100;
-                    if(bar) bar.style.width = pct + '%';
-                    if(txt) txt.textContent = (cdRem/1000).toFixed(1) + 's';
-                } else {
-                    el.classList.remove('cooldown');
-                    if(bar) bar.style.width = '0%';
-                    if(txt) txt.textContent = isActive ? 'АКТИВЕН' : 'ГОТОВ';
-                }
+                return;
             }
+
+            const active = Math.max(0, (game.state.activeModules[m.id] || 0) - now);
+            const cooldown = Math.max(0, mState.cd - now);
+            el.classList.toggle('active-skill', active > 0);
+            el.classList.toggle('cooldown', cooldown > 0);
+            el.setAttribute('aria-disabled', String(cooldown > 0));
+            el.querySelector('.cd-overlay').style.width = `${Math.min(100, cooldown / (m.cd * 1000) * 100)}%`;
+
+            const timer = el.querySelector('.module-timer');
+            const cooldownLabel = cooldown ? `Перезарядка ${(cooldown / 1000).toFixed(1)} с` : 'Готов';
+            const label = active ? `Действует ${(active / 1000).toFixed(1)} с\n${cooldownLabel}` : cooldownLabel;
+            if (timer.textContent !== label) timer.textContent = label;
         });
     }
 
@@ -900,11 +900,18 @@ class UI {
     }
 
     // --- ЭФФЕКТЫ ---
-    spawnAnomaly() {
+    /**
+     * Показывает комету, которую можно поймать.
+     * @param {boolean} isFirst Первая ли это комета в забеге.
+     * @returns {void}
+     */
+    spawnAnomaly(isFirst) {
         const cont = document.getElementById('anomalyContainer');
-        const el = document.createElement('div');
+        const el = document.createElement('button');
+        el.type = 'button';
         el.className = 'anomaly';
-        el.innerHTML = '<div class="comet-head"></div><div class="comet-tail"></div>';
+        el.setAttribute('aria-label', 'Поймать комету');
+        el.innerHTML = '<span class="comet-head"></span><span class="comet-tail"></span>';
         
         const startY = Math.random() * (window.innerHeight - 300) + 150;
         const endY = Math.random() * (window.innerHeight - 300) + 150;
@@ -916,25 +923,27 @@ class UI {
         el.style.transition = 'left 6s linear, top 6s linear'; 
         
         cont.appendChild(el);
+        if (isFirst) this.showNotification('Поймайте комету, чтобы получить энергию.', '#ffae00');
         
         requestAnimationFrame(() => {
             el.style.left = (window.innerWidth + 150) + 'px';
             el.style.top = endY + 'px';
         });
 
-        el.onmousedown = (e) => {
-            if(e.button !== 0) return;
-            el.onmousedown = null;
-            e.preventDefault();
-            e.stopPropagation();
-            
-            const reward = Math.max(game.prod * 200, game.state.energy * 0.15, 500);
+        el.onclick = (event) => {
+            el.onclick = null;
+            el.disabled = true;
+            const reward = getCometReward(isFirst, game.prod, game.state.energy);
             game.addEnergy(reward);
             game.trySpawnArtifact();
+            game.save();
 
+            const bounds = el.getBoundingClientRect();
+            const x = event.detail ? event.clientX : bounds.x + bounds.width / 2;
+            const y = event.detail ? event.clientY : bounds.y + bounds.height / 2;
             el.classList.add('exploding');
-            this.spawnParticles(e.clientX, e.clientY, '#ffae00', 15);
-            this.floatText("+" + format(reward), true, e.clientX, e.clientY);
+            this.spawnParticles(x, y, '#ffae00', 15);
+            this.floatText(`+${format(reward)}`, true, x, y);
             setTimeout(() => el.remove(), 500);
         };
 

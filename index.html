@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <title>NEBULA: EVOLUTION</title>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Rajdhani:wght@300;500;700&family=Space+Mono:wght@700&display=swap" rel="stylesheet">
+    
+    <!-- ПОДКЛЮЧЕНИЕ СТИЛЕЙ -->
+    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="ui.css">
+    <link rel="stylesheet" href="visuals.css">
+</head>
+<body>
+
+<canvas id="starfield"></canvas>
+<canvas id="fxCanvas"></canvas>
+
+<header>
+    <div class="header-group">
+        <h1 id="gameTitle">NEBULA</h1>
+        <div class="dust-badge" title="Космическая Пыль (Престиж)">
+            <span>✦</span> <span id="dustDisplay">0</span>
+        </div>
+    </div>
+    
+    <div class="header-group">
+        <button class="btn-nav btn-map" onclick="ui.openModal('mapModal')">
+            <span>🗺️</span> Карта
+        </button>
+        <button class="btn-nav btn-void" onclick="ui.openModal('voidModal')">
+            <span>❂</span> Бездна
+        </button>
+        <button style="background:transparent; border:1px solid #333; color:#555; cursor:pointer; font-size:0.7rem; padding:8px; border-radius:4px;" onclick="game.hardReset()">СБРОС</button>
+    </div>
+</header>
+
+<div class="game-container">
+	<!-- Слева: Модули -->
+    <div class="left-section">
+        <div class="section-title">ПРОТОКОЛЫ</div>
+        <div id="modulesContainer"></div>
+        
+        <div style="margin-top: auto;">
+             <button class="btn-nav btn-research" onclick="ui.openModal('researchModal')">
+                <span>🧬</span> Исследования
+            </button>
+        </div>
+    </div>
+    
+    <!-- Центр: Ядро -->
+    <div class="core-section">
+        <div class="hud">
+            <div id="energyDisplay" class="energy-val">0.00</div>
+            <div class="eps-val" title="Общая добыча (добыча текущей системы)">⚡ <span id="epsDisplay">0</span></div>
+            
+            <div class="system-badge-container">
+                <div class="system-badge">
+                    <span id="sysIcon" style="width:10px; height:10px; background:var(--core-color); border-radius:50%; box-shadow:0 0 5px currentColor;"></span>
+                    <span id="systemNameDisplay">ПРОТО-ЗВЕЗДА</span>
+                    <button class="btn-info" onclick="ui.openModal('infoModal')">ℹ</button>
+                </div>
+            </div>
+            
+            <div id="prestigeAlert" class="hidden" style="margin-top:30px;">
+                <button onclick="ui.openModal('prestigeModal')">КОЛЛАПС ЗВЕЗДЫ</button>
+            </div>
+        </div>
+
+        <div id="solarSystem" class="solar-system"></div>
+
+        <div class="core-wrapper">
+            <div id="visFlare" class="star-flare"></div>
+            <div id="visRing" class="star-ring"></div>
+            <div id="visPulsar" class="pulsar-pattern"></div>
+            <div id="visCorona" class="star-corona"></div>
+            <div id="visEjection" class="mass-ejection"></div>
+            <!-- Спутник создается динамически в ui.js -->
+
+            <div class="shockwave" id="coreShockwave"></div>
+            <button type="button" class="the-core" id="coreButton" aria-label="Получить энергию"></button>
+        </div>
+    </div>
+
+    <!-- Справа: Магазин -->
+    <div class="shop-section">
+        <div class="tabs">
+            <button class="tab-btn active" onclick="ui.switchTab('buildings')">СТРУКТУРЫ</button>
+            <button class="tab-btn" onclick="ui.switchTab('upgrades')">ТЕХНОЛОГИИ</button>
+        </div>
+        
+        <div id="buyControls" class="buy-controls">
+            <button class="btn-mult active" onclick="game.setBuyMult(1)">x1</button>
+            <button class="btn-mult" onclick="game.setBuyMult(5)">x5</button>
+            <button class="btn-mult" onclick="game.setBuyMult(10)">x10</button>
+            <button class="btn-mult" onclick="game.setBuyMult(-1)">MAX</button>
+        </div>
+
+        <div id="buildingsPanel" class="panel-content"></div>
+        <div id="upgradesPanel" class="panel-content hidden"></div>
+        <footer class="game-footer" id="gameFooter">
+            <span class="game-version" id="gameVersion" title="Версия игры"></span>
+            <a class="whats-new" id="whatsNewLink" href="whatnew/" target="_blank" rel="noopener">Что нового?</a>
+        </footer>
+    </div>
+</div>
+
+<div id="anomalyContainer"></div>
+
+<!-- МОДАЛЬНЫЕ ОКНА -->
+
+<div id="infoModal" class="modal-overlay">
+    <div class="modal" style="max-width: 500px;">
+        <div class="modal-header">
+            <span class="modal-title">СИСТЕМА И МОДИФИКАЦИИ</span>
+            <button class="close-modal" onclick="ui.closeModal('infoModal')">&times;</button>
+        </div>
+        <div class="modal-body">
+            <p style="color:#aaa; margin-bottom:15px; font-size:0.9rem;">
+                Каждая звездная система имеет уникальные характеристики и набор улучшений.
+            </p>
+            
+            <div style="background: rgba(255,255,255,0.05); padding: 10px; border-radius: 5px; margin-bottom: 15px;">
+                <h4 style="color:var(--primary); margin:0 0 5px 0;">🔧 Вкладка "МОДИФИКАЦИИ"</h4>
+                <p style="font-size:0.85rem; color:#ccc; margin:0;">
+                    В этой вкладке вы можете покупать визуальные и функциональные улучшения для текущей звезды (Вспышки, Кольца, Двойные звезды). 
+                    Каждое улучшение значительно повышает множитель добычи в этой системе.
+                </p>
+            </div>
+
+            <div class="evo-row">
+                <span class="evo-name">Орбиты</span>
+                <span class="evo-req" style="font-size:0.8rem">Постройки добавляют спутники</span>
+            </div>
+            <div class="evo-row">
+                <span class="evo-name">Эффекты</span>
+                <span class="evo-req" style="font-size:0.8rem">Покупаются в магазине</span>
+            </div>
+            <div class="evo-row">
+                <span class="evo-name">Артефакты</span>
+                <span class="evo-req" style="font-size:0.8rem">Искать с помощью комет</span>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div id="mapModal" class="modal-overlay">
+    <div class="modal">
+        <div class="modal-header">
+            <span class="modal-title">ГАЛАКТИЧЕСКАЯ КАРТА</span>
+            <button class="close-modal" onclick="ui.closeModal('mapModal')">&times;</button>
+        </div>
+        <div class="modal-body">
+            <div style="background: rgba(0,243,255,0.1); padding: 10px; border-radius:4px; margin-bottom:20px; border-left:3px solid var(--primary); color:#ccc; font-size:0.9rem;">
+                Исследуйте новые типы звезд. Каждая система имеет свои множители производства Энергии и Пыли.
+            </div>
+            <div class="galaxy-grid" id="mapGrid"></div>
+        </div>
+    </div>
+</div>
+
+<div id="voidModal" class="modal-overlay">
+    <div class="modal" style="border-color: var(--void); box-shadow: 0 0 50px rgba(157, 0, 255, 0.15);">
+        <div class="modal-header" style="background: rgba(40, 0, 60, 0.9);">
+            <span class="modal-title" style="color:var(--void)">МАГАЗИН БЕЗДНЫ</span>
+            <button class="close-modal" onclick="ui.closeModal('voidModal')">&times;</button>
+        </div>
+        <div class="modal-body">
+            <p style="color:#aaa; margin-bottom:20px; text-align:center;">
+                Улучшения вечны. Они сохраняются после Коллапса.<br>
+                Доступно Пыли: <span id="voidDustDisplay" style="color:var(--gold); font-weight:bold; font-size:1.2rem;">0</span> ✦<br>
+                Каждая неизрасходованная единица пыли даёт +1% к добыче.
+            </p>
+            <div class="void-grid" id="voidGrid"></div>
+        </div>
+    </div>
+</div>
+
+<div id="prestigeModal" class="modal-overlay">
+    <div class="modal" style="border-color: var(--gold); max-width: 550px; text-align: center;">
+        <div class="modal-header" style="justify-content: center; background: rgba(50, 40, 0, 0.9);">
+            <span class="modal-title" style="color: var(--gold);">ГРАВИТАЦИОННЫЙ КОЛЛАПС</span>
+        </div>
+        <div class="modal-body" style="padding: 22px 26px;">
+            <p style="color: #eee; line-height: 1.6; font-size: 1.05rem;">
+                Новая звезда появится со спутником, который сразу начнёт добывать энергию.
+            </p>
+            <div style="text-align: left; background: rgba(255,255,255,0.05); padding: 15px; border-radius: 5px; margin: 16px 0; font-size: 0.9rem; color: #ccc;">
+                <strong style="color: var(--danger)">ВЫ ПОТЕРЯЕТЕ:</strong><br>
+                • Всю энергию<br>
+                • Постройки, модификации, протоколы и исследования<br>
+                • Технологии, кроме Варп-Двигателя<br><br>
+                <strong style="color: var(--success)">ВЫ СОХРАНИТЕ:</strong><br>
+                • Улучшения Бездны<br>
+                • Доступ к карте и открытым системам<br>
+                • Артефакты и текущую Космическую Пыль
+            </div>
+
+            <div style="background: rgba(255,215,0,0.1); padding: 16px; margin-bottom: 20px; border: 1px solid rgba(255,215,0,0.3); border-radius: 8px;">
+                <div style="color: #aaa; font-size:0.85rem; text-transform:uppercase; letter-spacing:2px; margin-bottom: 5px;">Награда за этот запуск</div>
+                <span style="font-size:3rem; color: var(--gold); font-family: 'Space Mono', monospace; text-shadow:0 0 20px rgba(255,215,0,0.5);" id="prestigePossible">0</span> 
+                <span style="font-size:1.5rem; color:var(--gold)">✦</span>
+                <div id="prestigeSystemBonus" style="color:#aaa; margin-top:5px;"></div>
+            </div>
+            
+            <div style="display:flex; justify-content: center; gap:15px;">
+                <button style="padding:12px 30px; background:var(--gold); color:#000; border:none; font-weight:bold; cursor:pointer; border-radius:4px; font-family:'Orbitron'; font-size: 1rem;" onclick="game.doPrestige()">ПОДТВЕРДИТЬ</button>
+                <button style="padding:12px 30px; background:transparent; border:1px solid #555; color:#fff; cursor:pointer; border-radius:4px; font-family:'Orbitron'; font-size: 1rem;" onclick="ui.closeModal('prestigeModal')">ОТМЕНА</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div id="researchModal" class="modal-overlay">
+    <div class="modal">
+        <div class="modal-header">
+            <span class="modal-title">ЖУРНАЛ ИССЛЕДОВАНИЙ</span>
+            <button class="close-modal" onclick="ui.closeModal('researchModal')">&times;</button>
+        </div>
+        <div class="modal-body">
+            <div id="researchGrid" class="research-grid"></div>
+        </div>
+    </div>
+</div>
+
+<script src="config.js"></script>
+<script src="orbitRenderer.js"></script>
+<script src="game.js"></script>
+<script src="ui.js"></script>
+<script src="debug.js"></script>
+</body>
+</html>

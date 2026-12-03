@@ -19,11 +19,45 @@ function getBuildingPrice(building, count) {
     return Math.floor(building.baseCost * Math.pow(1.15, count));
 }
 
+/**
+ * Рассчитывает энергетическую награду за поимку кометы.
+ * @param {boolean} isFirst Первая ли это комета в забеге.
+ * @param {number} production Текущая добыча энергии в секунду.
+ * @param {number} energy Текущий запас энергии.
+ * @param {number} [roll] Случайное число от нуля включительно до единицы.
+ * @returns {number} Награда в целых единицах энергии.
+ */
+function getCometReward(isFirst, production, energy, roll = Math.random()) {
+    const comet = CONFIG.comet;
+    if (isFirst) {
+        return comet.firstRewardMin + Math.floor(roll * (comet.firstRewardMax - comet.firstRewardMin + 1));
+    }
+
+    const baseReward = Math.max(production * 200, energy * 0.15, 500);
+    return Math.round(baseReward * (1 + (2 * roll - 1) * comet.rewardSpread));
+}
+
 const CONFIG = {
-    version: '1.0.2',
+    version: '1.0.3',
 
     /** Идентификатор спутника, с которого начинается забег после коллапса. */
     starterSatelliteId: 's0_b1',
+
+    /** Время появления комет в секундах и пределы разброса их наград. */
+    comet: {
+        /** Ожидание первой кометы после появления постройки. */
+        firstDelay: 8,
+        /** Минимальный интервал между обычными кометами. */
+        intervalMin: 60,
+        /** Максимальный интервал между обычными кометами. */
+        intervalMax: 180,
+        /** Нижняя граница награды первой кометы. */
+        firstRewardMin: 40,
+        /** Верхняя граница награды первой кометы. */
+        firstRewardMax: 50,
+        /** Максимальное отклонение обычной награды от базовой. */
+        rewardSpread: 0.1
+    },
 
     // Глобальные улучшения (действуют на всё)
     upgrades: [
