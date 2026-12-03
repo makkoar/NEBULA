@@ -9,8 +9,21 @@ function format(n, fixed = false) {
     return (fixed ? val.toFixed(2) : parseFloat(val.toFixed(2))) + s[i];
 }
 
+/**
+ * Возвращает цену следующей постройки этого типа.
+ * @param {object} building Описание постройки.
+ * @param {number} count Количество построек этого типа.
+ * @returns {number} Цена в единицах энергии.
+ */
+function getBuildingPrice(building, count) {
+    return Math.floor(building.baseCost * Math.pow(1.15, count));
+}
+
 const CONFIG = {
-    version: '1.0.1',
+    version: '1.0.2',
+
+    /** Идентификатор спутника, с которого начинается забег после коллапса. */
+    starterSatelliteId: 's0_b1',
 
     // Глобальные улучшения (действуют на всё)
     upgrades: [

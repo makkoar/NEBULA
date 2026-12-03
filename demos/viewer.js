@@ -39,6 +39,7 @@ function showRelease(release, releaseIndex) {
         return button;
     });
     scenarioTabs.replaceChildren(...buttons);
+    scenarioTabs.hidden = buttons.length === 1;
     showScenario(release, 0);
 }
 

@@ -98,6 +98,16 @@ button:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
 .item-card:active:not(.disabled) { transform: scale(0.98); }
 .item-card.disabled { opacity: 0.7; filter: grayscale(100%); cursor: not-allowed; transform: none !important; }
 
+.item-card.starter-target {
+    border-color: var(--core-color);
+    opacity: 1;
+    filter: none;
+}
+
+.starter-goal { grid-column: 1 / -1; display: grid; gap: 5px; font-size: 0.82rem; }
+.starter-goal progress { width: 100%; height: 6px; accent-color: var(--primary); }
+.starter-progress { color: var(--primary); font-weight: 700; }
+
 .item-icon-box {
     width: 45px; height: 45px; background: rgba(0,0,0,0.3); border-radius: 4px;
     display: flex; justify-content: center; align-items: center; font-size: 1.5rem;

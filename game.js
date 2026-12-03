@@ -317,7 +317,7 @@ class Game {
             
             // MAX покупка
             if (this.buyMult === -1) {
-                tempCost = Math.floor(item.baseCost * Math.pow(1.15, currentCount));
+                tempCost = getBuildingPrice(item, currentCount);
                 let tempEnergy = this.state.energy;
                 
                 // Если не хватает даже на 1
@@ -329,13 +329,13 @@ class Game {
                     price += tempCost;
                     tempEnergy -= tempCost;
                     amount++;
-                    tempCost = Math.floor(item.baseCost * Math.pow(1.15, currentCount + amount));
+                    tempCost = getBuildingPrice(item, currentCount + amount);
                 }
             } else {
                 // Фиксированное количество (1, 5, 10)
                 amount = this.buyMult;
                 for(let i = 0; i < amount; i++) {
-                    price += Math.floor(item.baseCost * Math.pow(1.15, currentCount + i));
+                    price += getBuildingPrice(item, currentCount + i);
                 }
             }
 
@@ -530,6 +530,7 @@ class Game {
         nextState.artifacts = this.state.artifacts;
         if(this.hasMapAccess()) nextState.upgrades.push('sys_exp');
         nextState.energy = (nextState.voidUpgrades.v_start || 0) * 5000;
+        nextState.systemsData[nextState.currentSystem].buildings[CONFIG.starterSatelliteId] = 1;
 
         this.replaceSave(nextState);
     }

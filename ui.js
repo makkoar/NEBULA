@@ -125,6 +125,7 @@ class UI {
         
         sysConfig.buildings.forEach(b => {
             const count = sysData.buildings[b.id] || 0;
+            const showStarterGoal = b.id === CONFIG.starterSatelliteId && count < 2;
             
             let localProd = b.baseProd * sysConfig.eMult;
             sysData.visuals.forEach(vid => {
@@ -133,7 +134,7 @@ class UI {
             });
 
             const div = document.createElement('div');
-            div.className = 'item-card';
+            div.className = showStarterGoal ? 'item-card starter-target' : 'item-card';
             div.id = `b-${b.id}`;
             div.onclick = () => game.buy('building', b.id);
             div.innerHTML = `
@@ -148,6 +149,15 @@ class UI {
                     <div class="item-count">${count}</div>
                 </div>
             `;
+            if (showStarterGoal) {
+                div.insertAdjacentHTML('beforeend', `
+                    <div class="starter-goal">
+                        <progress value="0" max="1" aria-label="Прогресс покупки спутника"></progress>
+                        <p>${count === 0 ? 'Нажимайте на звезду, чтобы накопить на спутник.' : 'Спутник уже добывает энергию.'}</p>
+                        <span class="starter-progress"></span>
+                    </div>
+                `);
+            }
             pBuild.appendChild(div);
         });
 
@@ -221,11 +231,21 @@ class UI {
                 
                 const costEl = el.querySelector('.item-cost');
                 const countBadge = el.querySelector('.item-count');
+                const starterGoal = el.querySelector('.starter-goal');
+                if (starterGoal) {
+                    const progress = starterGoal.querySelector('progress');
+                    progress.max = calc.cost;
+                    progress.value = game.state.energy;
+                    const remaining = Math.ceil(Math.max(0, calc.cost - game.state.energy));
+                    starterGoal.querySelector('.starter-progress').textContent = calc.canAfford
+                        ? 'Можно купить'
+                        : `До покупки ${format(remaining)} ⚡`;
+                }
 
                 if (game.buyMult === -1 && calc.count === 0) {
                     const sysData = game.state.systemsData[sysId];
                     const currentCount = sysData.buildings[b.id] || 0;
-                    const nextCost = Math.floor(b.baseCost * Math.pow(1.15, currentCount));
+                    const nextCost = getBuildingPrice(b, currentCount);
                     costEl.textContent = format(nextCost) + ' ⚡';
                     countBadge.textContent = currentCount;
                 } else {
