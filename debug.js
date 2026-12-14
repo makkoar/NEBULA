@@ -151,6 +151,8 @@ class DebugSystem {
                         <button class="debug-btn" onclick="dbg.spawnMeteor()">☄️ Призвать Метеорит</button>
                         <button class="debug-btn" onclick="dbg.simulateArtifactDrop()">☄️★ Комета с Артефактом</button>
                         <button class="debug-btn" onclick="dbg.triggerShockwave()">💥 Ударная волна</button>
+                        <button class="debug-btn" onclick="dbg.showProtoCrit()">Крит Прото-Звезды</button>
+                        <button class="debug-btn" onclick="dbg.toggleProtoSatelliteModel(this)">Спутники: зонд</button>
                     </div>
 
                     <div class="debug-group">
@@ -301,6 +303,26 @@ class DebugSystem {
         ui.triggerShockwave();
     }
 
+    /**
+     * Показывает критическую вспышку Прото-Звезды для проверки графики.
+     * @returns {void}
+     */
+    showProtoCrit() {
+        if (!ui.triggerProtoStarPulse(true)) ui.showNotification('Критическая вспышка доступна у Прото-Звезды.');
+    }
+
+    /**
+     * Переключает внешний вид построенных спутников Прото-Звезды.
+     * @param {HTMLButtonElement} button Кнопка выбора модели.
+     * @returns {void}
+     */
+    toggleProtoSatelliteModel(button) {
+        const orbit = ui.protoSatelliteOrbit;
+        const model = orbit.model === 'probe' ? 'module' : 'probe';
+        orbit.setModel(model);
+        button.textContent = model === 'module' ? 'Спутники: модуль' : 'Спутники: зонд';
+    }
+
     skipTime(minutes = 30) {
         const gain = game.prod * 60 * minutes;
         game.addEnergy(gain);
@@ -376,14 +398,11 @@ class DebugSystem {
     completeResearch() {
         let added = 0;
         CONFIG.research.forEach(r => {
-            if(!game.state.achievements.includes(r.id)) {
-                game.state.achievements.push(r.id);
-                added++;
-            }
+            if (game.completeResearch(r.id)) added++;
         });
         if(added > 0) {
             game.recalc();
-            ui.renderResearch();
+            ui.updateResearch();
         }
         ui.showNotification(`DEBUG: Исследования завершены (+${added})`, added > 0 ? '#00ff9d' : '#aaa');
     }

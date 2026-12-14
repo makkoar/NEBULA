@@ -1,20 +1,51 @@
 const releaseTabs = document.getElementById('releaseTabs');
 const releasePanel = document.getElementById('releasePanel');
-const scenarioTabs = document.getElementById('scenarioTabs');
-const scenarioBody = document.getElementById('scenarioBody');
+const releaseCards = document.getElementById('releaseCards');
+const releaseNotes = document.getElementById('releaseNotes').closest('details');
+const viewerState = history.state?.nebulaViewer ?? {};
+/** Останавливает анимации открытых примеров. */
+let disposeContent;
 
-function showScenario(release, scenarioIndex) {
-    const scenario = release.scenarios[scenarioIndex];
-    document.getElementById('scenarioTitle').textContent = scenario.title;
-    document.getElementById('scenarioDescription').textContent = scenario.description;
-    for (const [index, button] of Array.from(scenarioTabs.children).entries()) {
-        button.setAttribute('aria-pressed', String(index === scenarioIndex));
-    }
-
-    scenarioBody.replaceChildren();
-    scenario.render(scenarioBody);
+/**
+ * Запоминает версию и состояние списка остальных изменений.
+ * @returns {void}
+ */
+function saveViewerState() {
+    history.replaceState({ ...history.state, nebulaViewer: viewerState }, '');
 }
 
+/**
+ * Показывает все карточки версии на одной странице.
+ * @param {object[]} cards Карточки и их примеры.
+ * @returns {void}
+ */
+function showCards(cards) {
+    disposeContent?.();
+    releaseCards.replaceChildren();
+    const cleanup = [];
+    for (const card of cards) {
+        const section = document.createElement('section');
+        section.className = 'release-card';
+        const title = document.createElement('h3');
+        title.textContent = card.title;
+        const description = document.createElement('p');
+        description.className = 'muted';
+        description.textContent = card.description;
+        const body = document.createElement('div');
+        section.append(title, description, body);
+        releaseCards.appendChild(section);
+        const stop = card.render(body);
+        if (stop) cleanup.push(stop);
+    }
+    disposeContent = () => cleanup.forEach(stop => stop());
+}
+
+/**
+ * Показывает карточки выбранной версии.
+ * @param {object} release Версия витрины.
+ * @param {number} releaseIndex Индекс версии.
+ * @returns {void}
+ */
 function showRelease(release, releaseIndex) {
     document.getElementById('releaseTitle').textContent = release.title;
     document.getElementById('releaseSummary').textContent = release.summary;
@@ -29,18 +60,10 @@ function showRelease(release, releaseIndex) {
         return item;
     });
     document.getElementById('releaseNotes').replaceChildren(...notes);
+    viewerState.release = release.version;
 
-    const buttons = release.scenarios.map((scenario, index) => {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.textContent = scenario.title;
-        button.setAttribute('aria-controls', 'scenarioPanel');
-        button.addEventListener('click', () => showScenario(release, index));
-        return button;
-    });
-    scenarioTabs.replaceChildren(...buttons);
-    scenarioTabs.hidden = buttons.length === 1;
-    showScenario(release, 0);
+    showCards(release.cards);
+    saveViewerState();
 }
 
 const releases = window.nebulaDemoReleases;
@@ -67,5 +90,12 @@ releaseTabs.addEventListener('keydown', event => {
     next.focus();
 });
 
-const latestReleaseIndex = releases.length - 1;
-showRelease(releases[latestReleaseIndex], latestReleaseIndex);
+releaseNotes.open = viewerState.notesOpen === true;
+releaseNotes.addEventListener('toggle', () => {
+    viewerState.notesOpen = releaseNotes.open;
+    saveViewerState();
+});
+
+const savedReleaseIndex = releases.findIndex(release => release.version === viewerState.release);
+const initialReleaseIndex = savedReleaseIndex < 0 ? releases.length - 1 : savedReleaseIndex;
+showRelease(releases[initialReleaseIndex], initialReleaseIndex);

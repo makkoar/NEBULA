@@ -16,12 +16,7 @@
         <section class="release" id="releasePanel" role="tabpanel">
             <h2 id="releaseTitle"></h2>
             <p class="muted" id="releaseSummary"></p>
-            <div class="tabs scenario-tabs" id="scenarioTabs" aria-label="Сценарии"></div>
-            <section class="scenario" id="scenarioPanel" aria-labelledby="scenarioTitle">
-                <h3 id="scenarioTitle"></h3>
-                <p class="muted" id="scenarioDescription"></p>
-                <div id="scenarioBody"></div>
-            </section>
+            <div class="release-cards" id="releaseCards"></div>
             <details class="notes">
                 <summary>Остальные изменения</summary>
                 <ul id="releaseNotes"></ul>
@@ -29,9 +24,15 @@
         </section>
     </main>
     <script src="../config.js"></script>
+    <script src="../protoNebulaRenderer.js"></script>
+    <script src="../protoStarRenderer.js"></script>
+    <script src="../orbitRenderer.js"></script>
+    <script src="../protoInstallationRenderer.js"></script>
+    <script src="../cometRenderer.js"></script>
     <script src="versions/1.0.1.js"></script>
     <script src="versions/1.0.2.js"></script>
     <script src="versions/1.0.3.js"></script>
+    <script src="versions/1.0.4.js"></script>
     <script src="viewer.js"></script>
 </body>
 </html>

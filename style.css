@@ -21,12 +21,14 @@
     font-variant-numeric: tabular-nums;
 }
 
+html { overflow: hidden; }
+
 body {
     margin: 0; padding: 0;
     background-color: var(--bg-dark);
     color: var(--text-main);
     font-family: 'Rajdhani', sans-serif;
-    overflow: hidden;
+    overflow: clip;
     height: 100vh;
     display: flex; flex-direction: column;
 }
@@ -52,14 +54,13 @@ h1 {
 }
 
 /* --- ОСНОВНОЙ МАКЕТ --- */
-.game-container { display: flex; height: calc(100vh - 70px); position: relative; z-index: 10; }
+.game-container { display: flex; flex: 1; min-height: 0; position: relative; z-index: 10; }
 
 .core-section {
     flex: 1; display: flex; flex-direction: column;
     justify-content: center; align-items: center;
     position: relative;
-    /* 3D Перспектива для всей сцены */
-    perspective: 1200px; 
+    perspective: 1200px;
     transform-style: preserve-3d;
 }
 

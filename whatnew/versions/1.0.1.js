@@ -1,218 +1,145 @@
 (() => {
-    const format = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
-    const asNumber = value => format.format(value);
+    const number = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
 
-    function comparison(root, controls) {
-        root.innerHTML = `
-            <div class="controls">${controls}</div>
-            <div class="results" aria-live="polite">
-                <article class="result">
-                    <p class="result-name">До исправления</p>
-                    <strong data-value></strong>
-                    <p class="muted" data-detail></p>
-                </article>
-                <article class="result after">
-                    <p class="result-name">Теперь</p>
-                    <strong data-value></strong>
-                    <p class="muted" data-detail></p>
-                </article>
-            </div>`;
-
-        const cards = Array.from(root.querySelectorAll('.result'));
-        return (...states) => states.forEach(([value, detail], index) => {
-            cards[index].querySelector('[data-value]').textContent = value;
-            cards[index].querySelector('[data-detail]').textContent = detail;
-        });
-    }
-
+    /**
+     * Сравнивает выдачу пыли при коллапсе на Белом Карлике.
+     * @param {HTMLElement} root Панель сравнения.
+     * @returns {void}
+     */
     function renderCollapse(root) {
-        const update = comparison(root, `
-            <label for="earnedEnergy">Энергия за забег</label>
-            <select id="earnedEnergy">
-                <option value="1000000">1 млн</option>
-                <option value="4000000">4 млн</option>
-                <option value="25000000">25 млн</option>
-                <option value="100000000" selected>100 млн</option>
-            </select>
-            <button type="button" class="primary" id="collapse">Выполнить коллапс</button>
-            <button type="button" id="checkMap" aria-haspopup="dialog">Проверить карту</button>`);
-
-        const energy = root.querySelector('#earnedEnergy');
-        const checkMap = root.querySelector('#checkMap');
-
-        const map = document.createElement('dialog');
-        map.className = 'map-preview';
-        map.setAttribute('aria-labelledby', 'mapPreviewTitle');
-        map.innerHTML = `
-            <div class="map-heading">
-                <h3 id="mapPreviewTitle">Карта после коллапса</h3>
-                <form method="dialog"><button>Закрыть</button></form>
+        const milestones = [1, 4, 25, 100];
+        root.innerHTML = `
+            <div class="table-wrap">
+                <table class="release-table">
+                    <caption>Пыль за коллапс на Белом Карлике</caption>
+                    <thead><tr><th scope="col">Энергия за забег</th><th scope="col">1.0.0</th><th scope="col">1.0.1</th></tr></thead>
+                    <tbody>
+                        ${milestones.map(energy => `
+                            <tr><th scope="row">${energy} млн ⚡</th><td>${Math.floor(Math.sqrt(energy))} ✦</td>
+                                <td>${Math.floor(Math.sqrt(energy) * 3)} ✦</td></tr>`).join('')}
+                    </tbody>
+                </table>
             </div>
-            <div class="results">
-                <article class="result">
-                    <p class="result-name">До исправления</p>
-                    <p class="map-system"><span class="star locked" aria-hidden="true"></span> Белый Карлик</p>
-                    <p class="muted">Карта закрыта. Нужно снова купить Варп-Двигатель.</p>
-                </article>
-                <article class="result after">
-                    <p class="result-name">Теперь</p>
-                    <p class="map-system"><span class="star" aria-hidden="true"></span> Белый Карлик</p>
-                    <button type="button" id="jumpToDwarf">Прыгнуть к звезде</button>
-                    <p class="map-status" role="status"></p>
-                </article>
-            </div>`;
-        root.append(map);
-        const jump = map.querySelector('#jumpToDwarf');
-        const mapStatus = map.querySelector('.map-status');
-
-        function showRewards(collapsed) {
-            const base = Math.sqrt(Number(energy.value) / 1_000_000);
-            const before = `${asNumber(Math.floor(base))} ✦`;
-            const after = `${asNumber(Math.floor(base * 3))} ✦`;
-            update(
-                [before, collapsed ? 'В новом забеге карта снова закрыта.' : 'Столько же пыли, сколько на Прото-Звезде.'],
-                [after, collapsed ? 'В новом забеге можно сразу вернуться к Белому Карлику.' : 'Белый Карлик приносит втрое больше пыли.']
-            );
-        }
-
-        energy.addEventListener('change', () => showRewards(false));
-        root.querySelector('#collapse').addEventListener('click', () => showRewards(true));
-        checkMap.addEventListener('click', () => {
-            jump.hidden = false;
-            mapStatus.textContent = 'Карта открыта, можно сразу совершить прыжок.';
-            map.showModal();
-        });
-        jump.addEventListener('click', () => {
-            mapStatus.textContent = 'Вы снова у Белого Карлика.';
-            jump.hidden = true;
-            map.querySelector('form button').focus();
-        });
-        showRewards(false);
+            <p class="table-context muted">Из нового забега можно сразу вернуться к звезде через карту. Покупать Варп-Двигатель повторно не нужно.</p>`;
     }
 
+    /**
+     * Показывает добычу после завершения «Первого света».
+     * @param {HTMLElement} root Панель сравнения.
+     * @returns {void}
+     */
     function renderResearch(root) {
-        const update = comparison(root, `
-            <label for="satellites">Спутники</label>
-            <input id="satellites" type="range" min="1" max="60" value="20">
-            <output for="satellites"></output>
-            <label><input id="researchCompleted" type="checkbox" checked> "Первый свет" завершён</label>`);
-
-        const satellites = root.querySelector('#satellites');
-        const completed = root.querySelector('#researchCompleted');
-        const countLabel = root.querySelector('output');
-
-        function showProduction() {
-            const count = Number(satellites.value);
-            const base = count * 0.5;
-            countLabel.textContent = asNumber(count);
-            update(
-                [`${asNumber(base)}/с`, completed.checked ? 'После исследования добыча оставалась прежней.' : 'Обычная добыча.'],
-                [`${asNumber(base * (completed.checked ? 1.1 : 1))}/с`, completed.checked ? 'Спутники добывают на 10% больше.' : 'Обычная добыча.']
-            );
-        }
-
-        satellites.addEventListener('input', showProduction);
-        completed.addEventListener('change', showProduction);
-        showProduction();
+        const fleets = [2, 20, 40];
+        root.innerHTML = `
+            <div class="table-wrap">
+                <table class="release-table">
+                    <caption>Пассивная добыча после исследования</caption>
+                    <thead><tr><th scope="col">Спутники</th><th scope="col">1.0.0</th><th scope="col">1.0.1</th></tr></thead>
+                    <tbody>
+                        ${fleets.map(count => `
+                            <tr><th scope="row">${count}</th><td>${number.format(count * .5)} ⚡/с</td>
+                                <td>${number.format(count * .5 * 1.1)} ⚡/с</td></tr>`).join('')}
+                    </tbody>
+                </table>
+            </div>`;
     }
 
+    /**
+     * Сравнивает добычу после переключения вкладки при активной Сверхновой.
+     * @param {HTMLElement} root Панель сравнения.
+     * @returns {void}
+     */
     function renderOvercharge(root) {
-        const update = comparison(root, `
-            <label for="elapsed">Время в другой вкладке</label>
-            <input id="elapsed" type="range" min="1" max="90" value="60">
-            <output for="elapsed"></output>`);
-
-        const elapsed = root.querySelector('#elapsed');
-        const elapsedLabel = root.querySelector('output');
-
-        function showEarnings() {
-            const seconds = Number(elapsed.value);
-            const active = Math.min(seconds, 15);
-            const normal = seconds - active;
-            elapsedLabel.textContent = `${asNumber(seconds)} с`;
-            update(
-                [`${asNumber(seconds * 50)} ⚡`, `${seconds} с по 50 энергии в секунду.`],
-                [`${asNumber(active * 50 + normal * 10)} ⚡`, `${active} с по 50 + ${normal} с по 10 энергии в секунду.`]
-            );
-        }
-
-        elapsed.addEventListener('input', showEarnings);
-        showEarnings();
+        const checkpoints = [15, 30, 60];
+        root.innerHTML = `
+            <div class="table-wrap">
+                <table class="release-table">
+                    <caption>Добыча при обычном доходе 10 ⚡/с</caption>
+                    <thead><tr><th scope="col">В другой вкладке</th><th scope="col">1.0.0</th><th scope="col">1.0.1</th></tr></thead>
+                    <tbody>
+                        ${checkpoints.map(seconds => `
+                            <tr><th scope="row">${seconds} с</th><td>${number.format(seconds * 50)} ⚡</td>
+                                <td>${number.format(15 * 50 + (seconds - 15) * 10)} ⚡</td></tr>`).join('')}
+                    </tbody>
+                </table>
+            </div>`;
     }
 
+    /**
+     * Показывает проверку кода на отдельном сохранении.
+     * @param {HTMLElement} root Панель примера.
+     * @returns {void}
+     */
     function renderImport(root) {
-        const update = comparison(root, `
-            <button type="button" id="example">Взять код примера</button>
-            <input id="saveCode" type="text" aria-label="Код сохранения" spellcheck="false">
-            <button type="button" class="primary" id="import">Загрузить сохранение</button>`);
-
-        const input = root.querySelector('#saveCode');
         const sample = btoa(JSON.stringify({ energy: 1234 }));
-        let beforeEnergy;
-        let afterEnergy;
+        root.innerHTML = `
+            <div class="table-wrap">
+                <table class="release-table">
+                    <caption>Загрузка кода сохранения</caption>
+                    <thead><tr><th scope="col">Код</th><th scope="col">1.0.0</th><th scope="col">1.0.1</th></tr></thead>
+                    <tbody>
+                        <tr><th scope="row">Код из экспорта</th><td>Ошибка чтения</td><td>Прогресс загружается</td></tr>
+                        <tr><th scope="row">Повреждённый код</th><td>Страница перезагружалась</td><td>Игра сообщает об ошибке и сохраняет прогресс</td></tr>
+                    </tbody>
+                </table>
+            </div>
+            <form class="controls">
+                <label for="archiveSaveCode">Код примера</label>
+                <input id="archiveSaveCode" type="text" value="${sample}" spellcheck="false">
+                <button type="submit" class="primary">Проверить код</button>
+                <output class="muted" data-import-result>В тестовом забеге 42 ⚡.</output>
+            </form>`;
 
-        function importEnergy(decode) {
+        const input = root.querySelector('#archiveSaveCode');
+        const result = root.querySelector('[data-import-result]');
+        let energy = 42;
+        root.querySelector('form').addEventListener('submit', event => {
+            event.preventDefault();
+            let save;
             try {
                 const code = input.value.trim();
-                const saved = JSON.parse(decode && !code.startsWith('{') ? atob(code) : code);
-                if (!Number.isFinite(saved?.energy) || saved.energy < 0) return null;
-                return saved.energy;
+                save = JSON.parse(code.startsWith('{') ? code : atob(code));
             } catch {
-                return null;
+                save = null;
             }
-        }
-
-        function reset() {
-            beforeEnergy = 42;
-            afterEnergy = 42;
-            input.value = sample;
-            const initial = ['42 ⚡', 'Энергия в открытом забеге.'];
-            update(initial, initial);
-        }
-
-        root.querySelector('#example').addEventListener('click', reset);
-        root.querySelector('#import').addEventListener('click', () => {
-            const before = importEnergy(false);
-            const after = importEnergy(true);
-            if (before !== null) beforeEnergy = before;
-            if (after !== null) afterEnergy = after;
-            update(
-                [`${asNumber(beforeEnergy)} ⚡`, before === null ? 'Ошибка при чтении кода вызывала перезагрузку страницы.' : 'Сохранение загружено.'],
-                [`${asNumber(afterEnergy)} ⚡`, after === null ? 'Не удалось прочитать код. Ваш прогресс остался на месте.' : 'Сохранение загружено.']
-            );
+            if (!Number.isFinite(save?.energy) || save.energy < 0) {
+                result.textContent = `Код повреждён. В тестовом забеге осталось ${number.format(energy)} ⚡.`;
+                return;
+            }
+            energy = save.energy;
+            result.textContent = `Код загружен. В тестовом забеге ${number.format(energy)} ⚡.`;
         });
-        reset();
     }
 
     window.nebulaDemoReleases ??= [];
     window.nebulaDemoReleases.push({
         version: '1.0.1',
         title: 'Версия 1.0.1',
-        summary: 'Звёзды дают положенную награду за коллапс, бонусы работают по описанию, а сохранение можно загрузить из кода.',
-        scenarios: [
+        summary: 'Коллапс учитывает награду вашей звезды. Открытая карта остаётся доступной после сброса, а код сохранения из экспорта можно загрузить обратно.',
+        cards: [
             {
                 title: 'Коллапс и карта',
-                description: 'Белый Карлик теперь даёт втрое больше пыли. Нажмите "Проверить карту", чтобы увидеть, куда можно прыгнуть после коллапса.',
+                description: 'На Белом Карлике теперь можно получить втрое больше пыли, чем на Прото-Звезде за ту же добытую энергию.',
                 render: renderCollapse
             },
             {
                 title: 'Первый свет',
-                description: 'Исследование "Первый свет" теперь увеличивает добычу на 10%. Измените число спутников и посмотрите, сколько энергии они дают.',
+                description: 'После 1 000 выработанной энергии исследование повышает добычу на 10%.',
                 render: renderResearch
             },
             {
-                title: 'Сверхновая',
-                description: 'Если переключиться на другую вкладку сразу после запуска "Сверхновой", усиление всё равно длится только 15 секунд. Попробуйте вернуться раньше или позже.',
+                title: 'Сверхновая в другой вкладке',
+                description: 'Усиление заканчивается через 15 секунд, даже пока игра открыта в другой вкладке. Затем добыча возвращается к обычной.',
                 render: renderOvercharge
             },
             {
                 title: 'Загрузка сохранения',
-                description: 'Теперь игра читает коды, которые сама выдаёт. В примере у вас 42 энергии, а в сохранении — 1 234. Попробуйте загрузить его.',
+                description: 'Код, который игра выдаёт при экспорте, можно загрузить обратно. В карточке используется отдельное тестовое сохранение.',
                 render: renderImport
             }
         ],
         notes: [
-            '"Стазис" сохраняет накопленную энергию при перезагрузке страницы.',
+            '«Стазис» сохраняет накопленную энергию при перезагрузке страницы.',
             'Каждая пойманная комета даёт одну награду.',
             'Русский текст отображается правильно. Если звезда выбрана с клавиатуры, Enter даёт энергию.',
             'В окне коллапса обе кнопки видны целиком, а на карте выделены звёзды, которые уже можно открыть.',

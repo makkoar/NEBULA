@@ -57,32 +57,47 @@
                 <div class="system-badge">
                     <span id="sysIcon" style="width:10px; height:10px; background:var(--core-color); border-radius:50%; box-shadow:0 0 5px currentColor;"></span>
                     <span id="systemNameDisplay">ПРОТО-ЗВЕЗДА</span>
-                    <button class="btn-info" onclick="ui.openModal('infoModal')">ℹ</button>
+                    <button type="button" class="btn-info" aria-label="Справка о системе" onclick="ui.openModal('infoModal')">ℹ</button>
                 </div>
             </div>
-            
+
             <div id="prestigeAlert" class="hidden" style="margin-top:30px;">
                 <button onclick="ui.openModal('prestigeModal')">КОЛЛАПС ЗВЕЗДЫ</button>
             </div>
         </div>
 
-        <div id="solarSystem" class="solar-system"></div>
+        <div class="star-scene">
+            <svg id="protoOrbitBack" class="proto-scene-layer proto-orbit-back" viewBox="-192 -123 384 246" aria-hidden="true" hidden></svg>
+            <svg id="protoInstallationBack" class="proto-scene-layer proto-installation-back" viewBox="-192 -123 384 246" aria-hidden="true" hidden></svg>
+            <div id="solarSystem" class="solar-system"></div>
 
-        <div class="core-wrapper">
-            <div id="visFlare" class="star-flare"></div>
-            <div id="visRing" class="star-ring"></div>
-            <div id="visPulsar" class="pulsar-pattern"></div>
-            <div id="visCorona" class="star-corona"></div>
-            <div id="visEjection" class="mass-ejection"></div>
-            <!-- Спутник создается динамически в ui.js -->
+            <div class="core-wrapper">
+                <canvas id="protoStarSurface" class="proto-star-surface" width="272" height="174" aria-hidden="true" hidden></canvas>
+                <canvas id="protoStarPulse" class="proto-star-surface proto-star-pulse" width="272" height="174" aria-hidden="true" hidden></canvas>
+                <canvas id="protoStarFlare" class="proto-star-surface proto-star-pulse" width="272" height="174" aria-hidden="true" hidden></canvas>
+                <div id="visFlare" class="star-flare"></div>
+                <div id="visRing" class="star-ring"></div>
+                <div id="visPulsar" class="pulsar-pattern"></div>
+                <div id="visCorona" class="star-corona"></div>
+                <div id="visEjection" class="mass-ejection"></div>
 
-            <div class="shockwave" id="coreShockwave"></div>
-            <button type="button" class="the-core" id="coreButton" aria-label="Получить энергию"></button>
+                <div class="shockwave" id="coreShockwave"></div>
+                <button type="button" class="the-core" id="coreButton" aria-label="Получить энергию"></button>
+            </div>
+            <svg id="protoOrbitFront" class="proto-scene-layer proto-orbit-front" viewBox="-192 -123 384 246" aria-hidden="true" hidden></svg>
+            <svg id="protoInstallationFront" class="proto-scene-layer proto-installation-front" viewBox="-192 -123 384 246" aria-hidden="true" hidden></svg>
         </div>
+        <div id="anomalyContainer"></div>
     </div>
 
     <!-- Справа: Магазин -->
     <div class="shop-section">
+        <section id="earlyGoal" class="early-goal" aria-labelledby="earlyGoalTitle" hidden>
+            <strong id="earlyGoalTitle"></strong>
+            <span id="earlyGoalAmount"></span>
+            <progress aria-labelledby="earlyGoalTitle"></progress>
+            <p></p>
+        </section>
         <div class="tabs">
             <button class="tab-btn active" onclick="ui.switchTab('buildings')">СТРУКТУРЫ</button>
             <button class="tab-btn" onclick="ui.switchTab('upgrades')">ТЕХНОЛОГИИ</button>
@@ -104,8 +119,6 @@
     </div>
 </div>
 
-<div id="anomalyContainer"></div>
-
 <!-- МОДАЛЬНЫЕ ОКНА -->
 
 <div id="infoModal" class="modal-overlay">
@@ -115,6 +128,11 @@
             <button class="close-modal" onclick="ui.closeModal('infoModal')">&times;</button>
         </div>
         <div class="modal-body">
+            <details id="protoStarFact" class="system-fact" hidden>
+                <summary>Справочник · Протозвезда</summary>
+                <p>Звезда начинает формироваться, когда часть облака газа и пыли сжимается под действием гравитации. Вращающийся диск продолжает питать горячий центр. Часть вещества может уходить наружу в виде струй.</p>
+                <p>На инфракрасных снимках Webb видны <a href="https://esawebb.org/images/weic2219a/" target="_blank" rel="noopener noreferrer">облако вокруг L1527</a> и <a href="https://esawebb.org/images/weic2322a/" target="_blank" rel="noopener noreferrer">выбросы HH 211</a>.</p>
+            </details>
             <p style="color:#aaa; margin-bottom:15px; font-size:0.9rem;">
                 Каждая звездная система имеет уникальные характеристики и набор улучшений.
             </p>
@@ -187,12 +205,13 @@
             <div style="text-align: left; background: rgba(255,255,255,0.05); padding: 15px; border-radius: 5px; margin: 16px 0; font-size: 0.9rem; color: #ccc;">
                 <strong style="color: var(--danger)">ВЫ ПОТЕРЯЕТЕ:</strong><br>
                 • Всю энергию<br>
-                • Постройки, модификации, протоколы и исследования<br>
+                • Постройки, модификации, протоколы и исследования текущего забега<br>
                 • Технологии, кроме Варп-Двигателя<br><br>
                 <strong style="color: var(--success)">ВЫ СОХРАНИТЕ:</strong><br>
                 • Улучшения Бездны<br>
                 • Доступ к карте и открытым системам<br>
-                • Артефакты и текущую Космическую Пыль
+                • Артефакты и текущую Космическую Пыль<br>
+                • «Анализ комет» (открывается после первого коллапса)
             </div>
 
             <div style="background: rgba(255,215,0,0.1); padding: 16px; margin-bottom: 20px; border: 1px solid rgba(255,215,0,0.3); border-radius: 8px;">
@@ -224,6 +243,10 @@
 
 <script src="config.js"></script>
 <script src="orbitRenderer.js"></script>
+<script src="protoNebulaRenderer.js"></script>
+<script src="protoStarRenderer.js"></script>
+<script src="protoInstallationRenderer.js"></script>
+<script src="cometRenderer.js"></script>
 <script src="game.js"></script>
 <script src="ui.js"></script>
 <script src="debug.js"></script>

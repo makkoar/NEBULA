@@ -19,29 +19,77 @@ function getBuildingPrice(building, count) {
     return Math.floor(building.baseCost * Math.pow(1.15, count));
 }
 
+/** Параметры исследования резонанса Прото-Звезды. */
+const PROTO_RESONANCE = {
+    /** Идентификатор исследования. */
+    researchId: 'r_proto_resonance',
+    /** Идентификатор коллектора, к которому крепится преобразователь. */
+    collectorId: 's0_b2',
+    /** Идентификатор преобразователя. */
+    converterId: 's0_b3',
+    /** Число рабочих пар для открытия исследования и базовой скорости. */
+    baselinePairs: 6,
+    /** Период резонанса при базовом количестве пар в миллисекундах. */
+    baseMs: 30000,
+    /** Нижняя граница периода резонанса в миллисекундах. */
+    minMs: 10000,
+    /** Базовая вероятность случайного крита по Прото-Звезде. */
+    randomCritChance: .03,
+    /** Прибавка к скорости за каждую рабочую пару сверх базового числа. */
+    extraPairRate: .10
+};
+
+/** Параметры исследования синхронизации с резонансом. */
+const PROTO_FLOW_SYNC = { id: 'r2', required: 3, durationMs: 5000, clickMultiplier: 1.5 };
+
+/** Постоянное исследование наград за поимку комет. */
+const COMET_ANALYSIS = { id: 'r3', rewardMultiplier: 1.2 };
+
+/**
+ * Рассчитывает период резонанса по количеству рабочих пар.
+ * @param {number} pairs Число пар коллектора и преобразователя.
+ * @returns {number} Период в миллисекундах.
+ */
+function getProtoResonanceDuration(pairs) {
+    const config = PROTO_RESONANCE;
+    const additional = Math.max(0, pairs - config.baselinePairs);
+    return Math.max(config.minMs, Math.round(config.baseMs / (1 + additional * config.extraPairRate)));
+}
+
 /**
  * Рассчитывает энергетическую награду за поимку кометы.
  * @param {boolean} isFirst Первая ли это комета в забеге.
- * @param {number} production Текущая добыча энергии в секунду.
+ * @param {number} production Добыча энергии в секунду, учитываемая при расчёте награды.
  * @param {number} energy Текущий запас энергии.
+ * @param {object} [reward] Параметры награды обычной кометы.
  * @param {number} [roll] Случайное число от нуля включительно до единицы.
  * @returns {number} Награда в целых единицах энергии.
  */
-function getCometReward(isFirst, production, energy, roll = Math.random()) {
+function getCometReward(isFirst, production, energy, reward = CONFIG.comet.standardReward, roll = Math.random()) {
     const comet = CONFIG.comet;
     if (isFirst) {
         return comet.firstRewardMin + Math.floor(roll * (comet.firstRewardMax - comet.firstRewardMin + 1));
     }
 
-    const baseReward = Math.max(production * 200, energy * 0.15, 500);
+    const baseReward = Math.max(production * reward.productionSeconds, energy * reward.balanceShare, reward.minimum);
     return Math.round(baseReward * (1 + (2 * roll - 1) * comet.rewardSpread));
 }
 
 const CONFIG = {
-    version: '1.0.3',
+    version: '1.0.4',
 
     /** Идентификатор спутника, с которого начинается забег после коллапса. */
     starterSatelliteId: 's0_b1',
+
+    /** Базовое количество выработанной энергии для расчёта пыли при коллапсе. */
+    collapseEnergyBase: 1000000,
+
+    /** Параметры исследования гарантированного крита на Прото-Звезде. */
+    protoResonance: PROTO_RESONANCE,
+    /** Параметры усиления ручного сбора после резонанса. */
+    protoFlowSync: PROTO_FLOW_SYNC,
+    /** Бонус исследования комет, сохраняемого при коллапсе. */
+    cometAnalysis: COMET_ANALYSIS,
 
     /** Время появления комет в секундах и пределы разброса их наград. */
     comet: {
@@ -51,12 +99,38 @@ const CONFIG = {
         intervalMin: 60,
         /** Максимальный интервал между обычными кометами. */
         intervalMax: 180,
+        /** Время полёта первой кометы в секундах. */
+        firstFlightSeconds: 16,
+        /** Границы времени полёта обычной кометы в секундах. */
+        flightSeconds: [12, 16],
+        /** Вероятность редкой кометы после первой за забег. */
+        rareChance: .15,
+        /** Множитель энергетической награды редкой кометы. */
+        rareRewardMultiplier: 1.5,
         /** Нижняя граница награды первой кометы. */
         firstRewardMin: 40,
         /** Верхняя граница награды первой кометы. */
         firstRewardMax: 50,
         /** Максимальное отклонение обычной награды от базовой. */
-        rewardSpread: 0.1
+        rewardSpread: 0.1,
+        /** Награда обычной кометы после открытия второй системы. */
+        standardReward: {
+            /** Число секунд добычи, учитываемое при расчёте награды. */
+            productionSeconds: 200,
+            /** Доля текущего запаса энергии, учитываемая при расчёте награды. */
+            balanceShare: 0.15,
+            /** Минимальная базовая награда в единицах энергии. */
+            minimum: 500
+        },
+        /** Награда обычной кометы, пока открыта только Прото-Звезда. */
+        earlyReward: {
+            /** Число секунд добычи, учитываемое при расчёте награды. */
+            productionSeconds: 45,
+            /** Доля текущего запаса энергии, учитываемая при расчёте награды. */
+            balanceShare: 0.10,
+            /** Минимальная базовая награда в единицах энергии. */
+            minimum: 250
+        }
     },
 
     // Глобальные улучшения (действуют на всё)
@@ -77,9 +151,19 @@ const CONFIG = {
 
     // Исследования
     research: [
-        { id: 'r1', name: 'Первый Свет', req: { energy: 1000 }, reward: 'Добыча +10%', mult: 1.1, type: 'global' },
-        { id: 'r2', name: 'Индустриализация', req: { build_count: 50 }, reward: 'Сила клика x2', mult: 2, type: 'click' },
-        { id: 'r3', name: 'Звездная Пыль', req: { dust: 1 }, reward: 'Шанс крита +5%', val: 0.05, type: 'crit' }
+        { id: 'r1', name: 'Калибровка диска', req: { energy: 1000, buildings: [{ system: 0, id: PROTO_RESONANCE.collectorId, count: 1 }] }, reward: 'Настроенный коллектор повышает добычу Прото-Звезды на 10%.', mult: 1.1, system: 0 },
+        {
+            id: PROTO_RESONANCE.researchId,
+            name: 'Резонанс диска',
+            req: { buildings: [
+                { system: 0, id: PROTO_RESONANCE.collectorId, count: PROTO_RESONANCE.baselinePairs },
+                { system: 0, id: PROTO_RESONANCE.converterId, count: PROTO_RESONANCE.baselinePairs },
+                { system: 0, id: 's0_b4', count: 1 }
+            ] },
+            reward: 'При полном нагреве следующий клик по Прото-Звезде становится критическим. Любой крит в этой системе охлаждает диск. Дополнительные пары коллекторов и преобразователей ускоряют нагрев.'
+        },
+        { id: PROTO_FLOW_SYNC.id, name: 'Синхронизация потока', req: { research: PROTO_RESONANCE.researchId, resonances: PROTO_FLOW_SYNC.required }, reward: 'После критического клика по Прото-Звезде следующие клики в этой системе дают на 50% больше энергии в течение 5 секунд.' },
+        { id: COMET_ANALYSIS.id, name: 'Анализ комет', req: { collapses: 1 }, reward: `Пойманные кометы дают на ${Math.round((COMET_ANALYSIS.rewardMultiplier - 1) * 100)}% больше энергии во всех системах. Исследование сохраняется после коллапса.` }
     ],
 
     // Бездна
@@ -102,14 +186,14 @@ const CONFIG = {
         { 
             id: 0, name: 'Прото-Звезда', color: '#00f3ff', eMult: 1, dMult: 1, desc: 'Стабильная система.', type: 'normal',
             buildings: [
-                { id: 's0_b1', name: 'Спутник', baseCost: 15, baseProd: 0.5, desc: 'Простой орбитальный модуль.', color: '#00f3ff', orbitRadius: 85, orbitSpeed: 6, icon: '🛰️', shape: 'circle' },
-                { id: 's0_b2', name: 'Батарея', baseCost: 100, baseProd: 3, desc: 'Накопитель заряда.', color: '#00ff9d', orbitRadius: 115, orbitSpeed: 10, icon: '🔋', shape: 'square' },
-                { id: 's0_b3', name: 'Сервер', baseCost: 1100, baseProd: 12, desc: 'Координатор дронов.', color: '#bd00ff', orbitRadius: 145, orbitSpeed: 15, icon: '💻', shape: 'diamond' },
-                { id: 's0_b4', name: 'Коллайдер', baseCost: 12000, baseProd: 50, desc: 'Разгон частиц.', color: '#ff9100', orbitRadius: 185, orbitSpeed: 22, icon: '⚛️', shape: 'circle' }
+                { id: 's0_b1', name: 'Спутник', baseCost: 15, baseProd: 1, desc: 'Простой орбитальный модуль.', color: '#00f3ff', orbitRadius: 85, orbitSpeed: 6, icon: '🛰️', shape: 'circle' },
+                { id: 's0_b2', name: 'Коллектор диска', baseCost: 85, baseProd: 8, desc: 'Снимает энергию с горячего газа.', color: '#9ed9d3', installation: 'collector' },
+                { id: 's0_b3', name: 'Преобразователь', baseCost: 800, baseProd: 48, desc: 'Извлекает энергию из плазмы диска. Крепится к коллектору.', color: '#efc184', installation: 'converter', mountBuildingId: 's0_b2' },
+                { id: 's0_b4', name: 'Приёмники струй', baseCost: 9000, baseProd: 240, desc: 'Собирают энергию над и под диском.', color: '#b3cde0', installation: 'receiver' }
             ],
             // Визуальные улучшения для этой системы
             visuals: [
-                { id: 's0_v1', name: 'Ядро', cost: 5000, mult: 1.5, target: 'visFlare', desc: 'Стабилизация ядра. Добыча в этой системе x1.5' },
+                { id: 's0_v1', name: 'Ядро', cost: 5000, mult: 1.75, target: 'visFlare', desc: 'Стабилизация ядра. Добыча в этой системе x1.75' },
                 { id: 's0_v2', name: 'Пояс', cost: 50000, mult: 2.0, target: 'visRing', desc: 'Магнитный пояс. Добыча в этой системе x2' },
                 { id: 's0_v3', name: 'Спутник', cost: 1000000, mult: 3.0, target: 'visBinary', desc: 'Звезда-компаньон. Добыча в этой системе x3' }
             ]

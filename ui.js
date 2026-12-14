@@ -3,6 +3,8 @@
 /* --- КОНТРОЛЛЕР ИНТЕРФЕЙСА --- */
 class UI {
     constructor() {
+        /** Выбор панелей в текущей вкладке браузера. */
+        this.viewState = history.state?.nebulaGame ?? {};
         this.els = {
             energy: document.getElementById('energyDisplay'),
             eps: document.getElementById('epsDisplay'),
@@ -10,10 +12,34 @@ class UI {
             sysName: document.getElementById('systemNameDisplay'),
             sysIcon: document.getElementById('sysIcon'),
             solar: document.getElementById('solarSystem'),
+            /** Окно журнала исследований. */
+            researchModal: document.getElementById('researchModal'),
+            /** Сетка карточек исследований. */
+            researchGrid: document.getElementById('researchGrid'),
+            /** Полотно Прото-Звезды. */
+            protoStar: document.getElementById('protoStarSurface'),
+            /** Полотно светового отклика Прото-Звезды. */
+            protoStarPulse: document.getElementById('protoStarPulse'),
+            /** Полотно критической вспышки Прото-Звезды. */
+            protoStarFlare: document.getElementById('protoStarFlare'),
+            /** Статья о протозвёздах в справке системы. */
+            protoStarFact: document.getElementById('protoStarFact'),
             prestigeBtn: document.getElementById('prestigeAlert')
         };
 
         this.orbitRenderer = new OrbitRenderer(this.els.solar);
+        /** Орбита построенных спутников Прото-Звезды. */
+        this.protoSatelliteOrbit = new ProtoSatelliteOrbit(document.getElementById('protoOrbitBack'), document.getElementById('protoOrbitFront'));
+        /** Растущая установка Прото-Звезды. */
+        this.protoInstallation = new ProtoInstallationRenderer(document.getElementById('protoInstallationBack'), document.getElementById('protoInstallationFront'));
+        /** Последний показанный процент заряда гарантированного крита. */
+        this.protoResonancePercent = null;
+        /** Идентификатор последней показанной системы с орбитами. */
+        this.orbitSystem = null;
+        /** Отрисовщик Прото-Звезды. */
+        this.protoStarRenderer = new ProtoStarRenderer(this.els.protoStar, null, this.els.protoStarPulse, this.els.protoStarFlare);
+        /** Карточки журнала и элементы их счётчиков. */
+        this.researchCards = [];
 
         this.coronaBars = [];
         this.coronaAnim = null;
@@ -26,6 +52,7 @@ class UI {
             document.getElementById('whatsNewLink').href = 'whatnew/index.html';
         }
         document.getElementById('gameVersion').textContent = `v${CONFIG.version}`;
+        this.watchStarSceneSize();
 
         // Динамическое внедрение вкладки модификаций
         this.injectSystemTab();
@@ -48,11 +75,52 @@ class UI {
         });
 
         document.querySelectorAll('.modal-overlay').forEach(modal => { modal.inert = true; });
+        this.restoreView();
         
         this.addSettingsButtons();
 
         // Обновление интерфейса каждые 200 мс
         setInterval(() => this.updateSlow(), 200);
+    }
+
+    /**
+     * Запоминает выбор интерфейса для восстановления после обновления страницы.
+     * @param {object} changes Изменившиеся параметры интерфейса.
+     * @returns {void}
+     */
+    rememberView(changes) {
+        if (Object.entries(changes).every(([key, value]) => this.viewState[key] === value)) return;
+        Object.assign(this.viewState, changes);
+        history.replaceState({ ...history.state, nebulaGame: this.viewState }, '');
+    }
+
+    /**
+     * Восстанавливает выбранную вкладку, режим покупки и открытое окно.
+     * @returns {void}
+     */
+    restoreView() {
+        const { shopTab, buyMult, modal, protoFactOpen } = this.viewState;
+        if ([1, 5, 10, -1].includes(buyMult)) game.setBuyMult(buyMult);
+        if (['buildings', 'upgrades', 'system'].includes(shopTab)) this.switchTab(shopTab);
+        this.els.protoStarFact.open = protoFactOpen === true;
+        this.els.protoStarFact.addEventListener('toggle', () => this.rememberView({ protoFactOpen: this.els.protoStarFact.open }));
+        if (['infoModal', 'voidModal', 'researchModal'].includes(modal) || (modal === 'mapModal' && game.hasMapAccess())) {
+            this.openModal(modal);
+        }
+    }
+
+    /**
+     * Увеличивает сцену звезды по размеру центральной области.
+     * @returns {void}
+     */
+    watchStarSceneSize() {
+        const scene = document.querySelector('.star-scene');
+        const observer = new ResizeObserver(([{ contentRect }]) => {
+            // Размер центральной области при окне 1280 × 720.
+            const scale = Math.max(1, Math.min(contentRect.width / 610, contentRect.height / 650));
+            scene.style.setProperty('--star-scene-scale', scale);
+        });
+        observer.observe(scene.parentElement);
     }
 
     injectSystemTab() {
@@ -96,6 +164,19 @@ class UI {
         this.els.energy.textContent = format(game.state.energy, true);
     }
 
+    /**
+     * Синхронизирует подсветку преобразователей и диска с ходом резонанса.
+     * @param {number} now Текущее время в миллисекундах.
+     * @returns {void}
+     */
+    updateProtoResonance(now) {
+        const percent = Math.floor((game.getProtoResonance(now) ?? 0) * 100);
+        if (percent === this.protoResonancePercent) return;
+        this.protoResonancePercent = percent;
+        this.protoInstallation.setCharge(percent / 100);
+        this.protoStarRenderer.setResonance(percent / 100);
+    }
+
     updateSlow() {
         this.els.eps.textContent = `${format(game.prod)} (${format(game.currentSystemProd)}) / сек`;
         this.els.dust.textContent = format(game.state.dust);
@@ -112,7 +193,63 @@ class UI {
         if(pGain > 0) this.els.prestigeBtn.classList.remove('hidden');
         else this.els.prestigeBtn.classList.add('hidden');
 
+        this.updateEarlyGoal(pGain);
         this.updateButtons();
+        this.updateResearch();
+    }
+
+    /**
+     * Показывает ближайшую цель в первом забеге.
+     * @param {number} prestigeGain Количество пыли, которое уже можно получить при коллапсе.
+     * @returns {void}
+     */
+    updateEarlyGoal(prestigeGain) {
+        const goal = document.getElementById('earlyGoal');
+        const state = game.state;
+        const proto = CONFIG.systems[0];
+        const buildings = state.systemsData[proto.id].buildings;
+        const collector = proto.buildings.find(building => building.installation === 'collector');
+        const waitingForCollector = buildings[CONFIG.starterSatelliteId] > 0 && !buildings[collector.id];
+        const firstLight = CONFIG.research.find(research => research.id === 'r1');
+        const afterCollapse = state.dust > 0 || Object.keys(state.voidUpgrades).length > 0;
+        goal.hidden = state.unlockedSystems.length > 1 || afterCollapse
+            || (!waitingForCollector && state.totalEnergy < firstLight.req.energy) || prestigeGain > 0;
+        if (goal.hidden) return;
+
+        const supernova = CONFIG.modules.find(module => module.id === 'm_overcharge');
+        const core = proto.visuals.find(visual => visual.id === 's0_v1');
+        const choosing = !state.modules[supernova.id]?.unlocked
+            && !state.systemsData[proto.id].visuals.includes(core.id)
+            && state.totalEnergy < supernova.unlockCost * 2;
+        let title;
+        let target;
+        let current;
+        let hint;
+
+        if (waitingForCollector && state.totalEnergy < firstLight.req.energy) {
+            title = 'Следующая цель — коллектор';
+            target = collector.baseCost;
+            current = state.energy;
+            hint = `${collector.name} добавит ${format(collector.baseProd)} ⚡/с к обычной добыче.`;
+        } else if (choosing) {
+            title = 'Первое вложение';
+            target = supernova.unlockCost;
+            current = state.energy;
+            hint = 'Постройки увеличивают добычу. Ядро усиливает её постоянно, Сверхновая — на короткое время.';
+        } else {
+            title = 'До коллапса';
+            target = CONFIG.collapseEnergyBase;
+            current = state.totalEnergy;
+            hint = 'Учитывается вся выработанная энергия, включая потраченную.';
+        }
+
+        goal.querySelector('strong').textContent = title;
+        const shownEnergy = Math.min(target, Math.floor(current));
+        goal.querySelector('span').textContent = `${shownEnergy.toLocaleString('ru-RU')} / ${target.toLocaleString('ru-RU')} ⚡`;
+        const progress = goal.querySelector('progress');
+        progress.max = target;
+        progress.value = current;
+        goal.querySelector('p').textContent = hint;
     }
 
     // --- МАГАЗИН И ВКЛАДКИ ---
@@ -129,6 +266,7 @@ class UI {
         sysConfig.buildings.forEach(b => {
             const count = sysData.buildings[b.id] || 0;
             const showStarterGoal = b.id === CONFIG.starterSatelliteId && count < 2;
+            const icon = b.installation ? ProtoInstallationRenderer.icon(b.installation) : b.icon;
             
             let localProd = b.baseProd * sysConfig.eMult;
             sysData.visuals.forEach(vid => {
@@ -141,7 +279,7 @@ class UI {
             div.id = `b-${b.id}`;
             div.onclick = () => game.buy('building', b.id);
             div.innerHTML = `
-                <div class="item-icon-box" style="color:${b.color}">${b.icon}</div>
+                <div class="item-icon-box" style="color:${b.color}">${icon}</div>
                 <div class="item-info">
                     <h3>${b.name}</h3>
                     <p>${b.desc}</p>
@@ -220,6 +358,10 @@ class UI {
         });
     }
 
+    /**
+     * Обновляет цены, количество покупок и подсказки об условиях строительства.
+     * @returns {void}
+     */
     updateButtons() {
         const sysId = game.state.currentSystem;
         const sysConfig = CONFIG.systems.find(s => s.id === sysId);
@@ -228,13 +370,20 @@ class UI {
             const el = document.getElementById(`b-${b.id}`);
             if(el) {
                 const calc = game.getBuyCalc('building', b);
+                const lacksMounts = calc.freeMounts !== undefined && (calc.freeMounts === 0 || calc.count > calc.freeMounts);
                 
-                if(!calc.canAfford) el.classList.add('disabled');
-                else el.classList.remove('disabled');
+                el.classList.toggle('disabled', !calc.canAfford);
                 
                 const costEl = el.querySelector('.item-cost');
                 const countBadge = el.querySelector('.item-count');
                 const starterGoal = el.querySelector('.starter-goal');
+                if (b.mountBuildingId) {
+                    const description = el.querySelector('.item-info p');
+                    let hint = b.desc;
+                    if (calc.freeMounts === 0) hint = 'Нужен свободный коллектор диска.';
+                    else if (lacksMounts) hint = `Свободные крепления ${calc.freeMounts} / ${calc.count}.`;
+                    if (description.textContent !== hint) description.textContent = hint;
+                }
                 if (starterGoal) {
                     const progress = starterGoal.querySelector('progress');
                     progress.max = calc.cost;
@@ -254,7 +403,7 @@ class UI {
                 } else {
                     costEl.textContent = format(calc.cost) + ' ⚡';
                     const currentCount = game.state.systemsData[sysId].buildings[b.id] || 0;
-                    if (game.buyMult !== 1 && calc.count > 0) {
+                    if (game.buyMult !== 1 && calc.count > 0 && !lacksMounts) {
                          countBadge.innerHTML = `${currentCount} <span style="color:var(--success)">+${calc.count}</span>`;
                     } else {
                          countBadge.textContent = currentCount;
@@ -293,6 +442,11 @@ class UI {
         }
     }
 
+    /**
+     * Выбирает вкладку правой панели и запоминает её.
+     * @param {string} t Идентификатор вкладки магазина.
+     * @returns {void}
+     */
     switchTab(t) {
         document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
         
@@ -312,6 +466,7 @@ class UI {
         else if(t === 'upgrades') document.getElementById('upgradesPanel').classList.remove('hidden');
         else if(t === 'system' && sysPanel) sysPanel.classList.remove('hidden');
         
+        this.rememberView({ shopTab: t });
         this.updateButtons();
     }
 
@@ -322,6 +477,7 @@ class UI {
         document.documentElement.style.setProperty('--core-glow', sys.color);
         this.els.sysName.textContent = sys.name;
         this.els.sysIcon.style.backgroundColor = sys.color;
+        game.starfield?.setSystem(sys.id);
 
         const core = document.getElementById('coreButton');
         const coreWrapper = document.querySelector('.core-wrapper');
@@ -377,6 +533,18 @@ class UI {
             core.classList.add('sys-normal');
         }
 
+        const isProtoStar = sys.id === 0;
+        const showProtoStar = isProtoStar && this.protoStarRenderer.start();
+        if (!showProtoStar) {
+            this.protoStarRenderer.stop();
+            this.protoStarRenderer.clearPulses();
+        }
+        core.classList.toggle('core-proto', showProtoStar);
+        this.els.protoStar.hidden = !showProtoStar;
+        this.els.protoStarPulse.hidden = !showProtoStar;
+        this.els.protoStarFlare.hidden = !showProtoStar;
+        this.els.protoStarFact.hidden = !isProtoStar;
+
         const sysData = game.state.systemsData[sys.id];
         const ownedVisuals = sysData.visuals;
 
@@ -393,7 +561,10 @@ class UI {
         const hasCorona = sys.visuals.some(v => v.target === 'visCorona' && ownedVisuals.includes(v.id));
         const hasEjection = sys.visuals.some(v => v.target === 'visEjection' && ownedVisuals.includes(v.id));
 
-        if(flare) flare.style.opacity = hasFlare ? (sys.type === 'blackhole' ? 0.8 : 0.6) : 0;
+        if(flare) {
+            flare.classList.toggle('active', hasFlare);
+            flare.style.setProperty('--flare-opacity', sys.type === 'blackhole' ? '0.8' : '0.6');
+        }
         if(ring) {
             ring.classList.toggle('white-dwarf-ring', isWhiteDwarf);
             ring.style.opacity = hasRing ? (sys.type === 'blackhole' ? 0.9 : 0.8) : 0;
@@ -597,27 +768,65 @@ class UI {
         pulsar.classList.toggle('active', enabled);
     }
 
-    addOrbitObject(id) {
-        this.rebuildOrbits();
+    /**
+     * Обновляет сцену после покупки и отмечает усиление видимой группы.
+     * @param {object} building Описание купленной постройки.
+     * @param {number} added Количество построек в покупке.
+     * @returns {void}
+     */
+    addOrbitObject(building, added) {
+        this.rebuildOrbits(true);
+        const { id, installation } = building;
+        const system = game.state.currentSystem;
+        const total = game.state.systemsData[system].buildings[id];
+        const limit = protoInstallationLimits[installation] ?? orbitObjectLimit;
+        const reinforced = total - Math.max(limit, total - added);
+        if (reinforced <= 0) return;
+
+        const protoSatellite = system === 0 && id === CONFIG.starterSatelliteId && !this.els.protoStar.hidden;
+        let models;
+        if (installation) models = this.protoInstallation.getModels(installation);
+        else if (protoSatellite) models = this.protoSatelliteOrbit.crafts.map(craft => craft.node);
+        else models = [...this.els.solar.querySelectorAll(`[data-building="${id}"] .orbit-object`)];
+        if (models.length === 0) return;
+        const model = models[(total - limit - 1) % models.length];
+        flashStructureUpgrade(model);
+        const bounds = model.getBoundingClientRect();
+        this.floatText(`Усиление +${reinforced}`, false, bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
     }
 
-    rebuildOrbits() {
+    /**
+     * Синхронизирует орбиты с текущей системой и купленными постройками.
+     * @param {boolean} [animate] Показать появление новых построек после покупки.
+     * @returns {void}
+     */
+    rebuildOrbits(animate = false) {
         if (!this.orbitRenderer) return;
 
-        this.orbitRenderer.clear();
-
         const sysId = game.state.currentSystem;
+        if (this.orbitSystem !== sysId) this.orbitRenderer.clear();
         const sysConfig = CONFIG.systems.find(s => s.id === sysId);
         const sysData = game.state.systemsData[sysId];
+        const canShowProtoOrbit = sysId === 0 && !this.els.protoStar.hidden;
+        const satellites = canShowProtoOrbit ? sysData.buildings.s0_b1 : 0;
+        const showEntry = animate && this.orbitSystem === sysId;
+        this.protoSatelliteOrbit.setCount(satellites, showEntry);
+        const { s0_b2 = 0, s0_b3 = 0, s0_b4 = 0 } = sysId === 0 ? sysData.buildings : {};
+        this.protoInstallation.setCounts(s0_b2, s0_b3, s0_b4, showEntry);
+        this.protoStarRenderer.setIntakes(s0_b4, showEntry);
+        this.orbitSystem = sysId;
 
         sysConfig.buildings.forEach(b => {
+            if (b.installation || (canShowProtoOrbit && b.id === 's0_b1')) return;
             const count = sysData.buildings[b.id] || 0;
             if(count > 0) {
                 const orbitSpeedSec = b.orbitSpeed / Math.sqrt(Math.max(1, sysConfig.eMult));
-                const visualCount = Math.min(count, 8);
-                const size = 8 + (b.orbitRadius / 70);
+                const visualCount = Math.min(count, orbitObjectLimit);
+                const size = (8 + b.orbitRadius / 70) * (1 + .055 * getStructureUpgradeLevel(count, orbitObjectLimit));
 
-                this.orbitRenderer.addOrbit({
+                const orbit = this.orbitRenderer.addOrbit({
+                    key: b.id,
+                    animate: showEntry,
                     radius: b.orbitRadius,
                     tiltX: b.tiltAngle || 75,
                     tiltY: b.tiltAngleY || 0,
@@ -627,6 +836,7 @@ class UI {
                     color: b.color,
                     shape: b.shape || 'circle'
                 });
+                if (orbit) orbit.dataset.building = b.id;
             }
         });
 
@@ -652,6 +862,7 @@ class UI {
         const binaryDuration = 12;
 
         this.orbitRenderer.addOrbit({
+            key: 'companion',
             radius: 175,
             tiltX,
             tiltY,
@@ -724,7 +935,7 @@ class UI {
             const mState = game.state.modules[m.id];
             const el = document.getElementById(`btn-${m.id}`);
             if (!el) return;
-
+            const active = Math.max(0, (game.state.activeModules[m.id] || 0) - now);
             if (!mState?.unlocked) {
                 const missing = Math.max(0, Math.ceil(m.unlockCost - game.state.energy));
                 el.disabled = missing > 0;
@@ -739,16 +950,16 @@ class UI {
                 return;
             }
 
-            const active = Math.max(0, (game.state.activeModules[m.id] || 0) - now);
             const cooldown = Math.max(0, mState.cd - now);
+            const canUse = !cooldown && (m.id !== 'm_overcharge' || !active);
             el.classList.toggle('active-skill', active > 0);
             el.classList.toggle('cooldown', cooldown > 0);
-            el.setAttribute('aria-disabled', String(cooldown > 0));
+            el.setAttribute('aria-disabled', String(!canUse));
             el.querySelector('.cd-overlay').style.width = `${Math.min(100, cooldown / (m.cd * 1000) * 100)}%`;
 
             const timer = el.querySelector('.module-timer');
             const cooldownLabel = cooldown ? `Перезарядка ${(cooldown / 1000).toFixed(1)} с` : 'Готов';
-            const label = active ? `Действует ${(active / 1000).toFixed(1)} с\n${cooldownLabel}` : cooldownLabel;
+            const label = [active ? `Действует ${(active / 1000).toFixed(1)} с` : '', cooldownLabel].filter(Boolean).join('\n');
             if (timer.textContent !== label) timer.textContent = label;
         });
     }
@@ -864,90 +1075,135 @@ class UI {
     }
 
     // --- ИССЛЕДОВАНИЯ ---
+    /**
+     * Создаёт карточки журнала исследований.
+     * @returns {void}
+     */
     renderResearch() {
-        const g = document.getElementById('researchGrid');
-        if(!g) return;
-        
-        g.innerHTML = `
+        const grid = this.els.researchGrid;
+        grid.innerHTML = `
             <div style="grid-column: 1/-1; padding: 10px; background: rgba(0,255,157,0.05); border: 1px dashed var(--success); color: #aaa; font-size: 0.8rem; margin-bottom: 15px; text-align: center;">
                 Исследования происходят автоматически при выполнении условий.
             </div>
         `;
-
-        CONFIG.research.forEach(r => {
-            const done = game.state.achievements.includes(r.id);
-            
-            let reqText = [];
-            if(r.req.energy) reqText.push(`Энергия: ${format(r.req.energy)}`);
-            if(r.req.dust) reqText.push(`Пыль: ${format(r.req.dust)}`);
-            if(r.req.build_count) reqText.push(`Построек: ${r.req.build_count}`);
-
-            const div = document.createElement('div');
-            div.className = `research-item ${done ? 'completed' : ''}`;
-            
-            div.innerHTML = `
+        this.researchCards = CONFIG.research.map(research => {
+            const card = document.createElement('div');
+            card.className = 'research-item';
+            const cycleHint = research.id === CONFIG.protoResonance.researchId ? '<span class="res-cycle"></span>' : '';
+            card.innerHTML = `
                 <div class="res-header">
-                    <h4 style="margin:0; color:${done ? 'var(--success)' : '#fff'}">${r.name}</h4>
-                    <span class="res-status">${done ? '✓ ИЗУЧЕНО' : '🔒 ОЖИДАНИЕ'}</span>
+                    <h4>${research.name}</h4>
+                    <span class="res-status"></span>
                 </div>
-                <div class="res-req">Цель: ${reqText.join(' | ')}</div>
+                <div class="res-req"></div>
                 <div style="font-size: 0.85rem; color: #ccc;">
-                    Награда: <span style="color:var(--primary)">${r.reward}</span>
+                    Награда: <span style="color:var(--primary)">${research.reward}${cycleHint}</span>
                 </div>
             `;
-            g.appendChild(div);
+            grid.appendChild(card);
+            return {
+                research,
+                card,
+                status: card.querySelector('.res-status'),
+                requirements: card.querySelector('.res-req'),
+                cycle: card.querySelector('.res-cycle')
+            };
         });
+    }
+
+    /**
+     * Обновляет прогресс и статусы в открытом журнале исследований.
+     * @returns {void}
+     */
+    updateResearch() {
+        if (!this.els.researchModal.classList.contains('open')) return;
+        const { achievements, totalEnergy, resonanceUses, systemsData } = game.state;
+
+        for (const { research, card, status, requirements, cycle } of this.researchCards) {
+            const done = achievements.includes(research.id);
+            const label = done ? '✓ ИЗУЧЕНО' : '🔒 ОЖИДАНИЕ';
+            if (status.textContent !== label) {
+                status.textContent = label;
+                card.classList.toggle('completed', done);
+            }
+
+            const { energy, resonances, collapses, research: prerequisite, buildings = [] } = research.req;
+            const reqText = [];
+            if (energy) reqText.push(`Выработано ${format(Math.min(totalEnergy, energy))} / ${format(energy)} ⚡`);
+            if (prerequisite) reqText.push(`Изучить «${CONFIG.research.find(item => item.id === prerequisite).name}»`);
+            if (resonances) reqText.push(`Криты по Прото-Звезде ${Math.min(resonanceUses, resonances)} / ${resonances}`);
+            if (collapses) reqText.push('Совершить первый коллапс');
+            for (const { system, id, count } of buildings) {
+                const owned = systemsData[system].buildings[id];
+                const name = CONFIG.systems[system].buildings.find(building => building.id === id).name;
+                reqText.push(`${name} ${Math.min(owned, count)} / ${count}`);
+            }
+            const progress = `Цель: ${reqText.join(' | ')}`;
+            if (requirements.textContent !== progress) requirements.textContent = progress;
+
+            if (cycle) {
+                const hint = ` Цикл ${format(game.getProtoResonanceDuration() / 1000)} с. Минимум ${CONFIG.protoResonance.minMs / 1000} с.`;
+                if (cycle.textContent !== hint) cycle.textContent = hint;
+            }
+        }
     }
 
     // --- ЭФФЕКТЫ ---
     /**
      * Показывает комету, которую можно поймать.
-     * @param {boolean} isFirst Первая ли это комета в забеге.
+     * @param {boolean} [isFirst] Первая ли это комета в забеге.
+     * @param {boolean} [isRare] Показать редкую комету с повышенной наградой.
      * @returns {void}
      */
-    spawnAnomaly(isFirst) {
-        const cont = document.getElementById('anomalyContainer');
-        const el = document.createElement('button');
-        el.type = 'button';
-        el.className = 'anomaly';
-        el.setAttribute('aria-label', 'Поймать комету');
-        el.innerHTML = '<span class="comet-head"></span><span class="comet-tail"></span>';
-        
-        const startY = Math.random() * (window.innerHeight - 300) + 150;
-        const endY = Math.random() * (window.innerHeight - 300) + 150;
-        const angle = Math.atan2(endY - startY, window.innerWidth) * (180/Math.PI);
-
-        el.style.top = startY + 'px';
-        el.style.left = '-150px';
-        el.style.transform = `rotate(${angle}deg)`;
-        el.style.transition = 'left 6s linear, top 6s linear'; 
-        
-        cont.appendChild(el);
-        if (isFirst) this.showNotification('Поймайте комету, чтобы получить энергию.', '#ffae00');
-        
-        requestAnimationFrame(() => {
-            el.style.left = (window.innerWidth + 150) + 'px';
-            el.style.top = endY + 'px';
+    spawnAnomaly(isFirst = false, isRare = false) {
+        const [shortest, longest] = CONFIG.comet.flightSeconds;
+        const seconds = isFirst ? CONFIG.comet.firstFlightSeconds : shortest + Math.random() * (longest - shortest);
+        launchComet(document.getElementById('anomalyContainer'), {
+            seconds,
+            course: createCometCourse(isFirst),
+            warm: isRare,
+            label: isRare ? 'Поймать редкую комету' : 'Поймать комету',
+            onCatch: ({ x, y }) => {
+                const reward = game.getCometCatchReward(isFirst, { rare: isRare });
+                game.addEnergy(reward);
+                game.trySpawnArtifact();
+                game.save();
+                const label = isRare ? 'Редкая · ' : '';
+                this.floatText(`${label}+${format(reward)}`, true, x, y);
+            }
         });
+        if (isFirst) this.showNotification('Первая комета уже в пути. Нажмите на её ядро, чтобы получить энергию.', '#a9deff');
+    }
 
-        el.onclick = (event) => {
-            el.onclick = null;
-            el.disabled = true;
-            const reward = getCometReward(isFirst, game.prod, game.state.energy);
-            game.addEnergy(reward);
-            game.trySpawnArtifact();
-            game.save();
+    /**
+     * Запускает отклик диска при клике по Прото-Звезде.
+     * @param {boolean} critical Использовать ли критическую вспышку.
+     * @param {boolean} [resonant] Связана ли вспышка с расходом накопленного резонанса.
+     * @returns {boolean} Признак того, что отклик обработан рендерером.
+     */
+    triggerProtoStarPulse(critical, resonant = false) {
+        return game.state.currentSystem === 0 && this.protoStarRenderer.triggerPulse(critical, resonant);
+    }
 
-            const bounds = el.getBoundingClientRect();
-            const x = event.detail ? event.clientX : bounds.x + bounds.width / 2;
-            const y = event.detail ? event.clientY : bounds.y + bounds.height / 2;
-            el.classList.add('exploding');
-            this.spawnParticles(x, y, '#ffae00', 15);
-            this.floatText(`+${format(reward)}`, true, x, y);
-            setTimeout(() => el.remove(), 500);
-        };
+    /**
+     * Показывает активацию протокола на текущей звезде.
+     * @param {string} id Идентификатор протокола.
+     * @returns {void}
+     */
+    triggerProtocolEffect(id) {
+        if (game.state.currentSystem === 0 && this.protoStarRenderer.triggerProtocol(id)) return;
+        if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
 
-        setTimeout(() => { if(el.parentNode) el.remove(); }, 6100);
+        const core = document.getElementById('coreButton');
+        const stars = core.querySelectorAll('.triple-star');
+        for (const star of stars.length ? stars : [core]) {
+            const light = document.createElement('span');
+            light.className = 'protocol-light';
+            light.dataset.protocol = id;
+            light.setAttribute('aria-hidden', 'true');
+            light.addEventListener('animationend', () => light.remove(), { once: true });
+            star.appendChild(light);
+        }
     }
 
     triggerShockwave() {
@@ -957,6 +1213,14 @@ class UI {
         el.classList.add('active');
     }
 
+    /**
+     * Показывает величину награды рядом с точкой её получения.
+     * @param {number|string} txt Награда или готовая подпись.
+     * @param {boolean} crit Выделить ли награду.
+     * @param {number} x Горизонтальная координата внутри окна.
+     * @param {number} y Вертикальная координата внутри окна.
+     * @returns {void}
+     */
     floatText(txt, crit, x, y) {
         const el = document.createElement('div');
         el.className = 'floating-text' + (crit ? ' crit' : '');
@@ -983,10 +1247,23 @@ class UI {
         setTimeout(() => n.remove(), 3000);
     }
     
+    /**
+     * Выпускает частицы в указанной точке окна.
+     * @param {number} x Горизонтальная координата внутри окна.
+     * @param {number} y Вертикальная координата внутри окна.
+     * @param {string} color Цвет частиц.
+     * @param {number} n Количество частиц.
+     * @returns {void}
+     */
     spawnParticles(x, y, color, n) {
-        if(game.particles) game.particles.spawn(x, y, color, n);
+        game.particles?.spawn(x, y, color, n);
     }
 
+    /**
+     * Открывает указанное окно игры.
+     * @param {string} id Идентификатор окна.
+     * @returns {void}
+     */
     openModal(id) {
         if(id === 'mapModal' && !game.hasMapAccess()) {
             alert("МОДУЛЬ НЕ НАЙДЕН. ТРЕБУЕТСЯ: Варп-Двигатель (в улучшениях).");
@@ -997,12 +1274,20 @@ class UI {
         const modal = document.getElementById(id);
         modal.inert = false;
         modal.classList.add('open');
+        if(id === 'researchModal') this.updateResearch();
+        this.rememberView({ modal: id === 'prestigeModal' ? null : id });
     }
 
+    /**
+     * Закрывает указанное окно игры.
+     * @param {string} id Идентификатор окна.
+     * @returns {void}
+     */
     closeModal(id) {
         const modal = document.getElementById(id);
         modal.inert = true;
         modal.classList.remove('open');
+        if (this.viewState.modal === id) this.rememberView({ modal: null });
     }
 }
 
@@ -1011,21 +1296,67 @@ class Starfield {
         this.c = document.getElementById('starfield');
         this.ctx = this.c.getContext('2d');
         this.stars = [];
+        /** Отрисовка рассеянной туманности. */
+        this.drawProto = null;
+        /** Признак текущей сцены Прото-Звезды. */
+        this.protoActive = false;
+        /** Время анимации туманности в секундах. */
+        this.protoTime = 0;
+        /** Отметка предыдущего кадра туманности в миллисекундах. */
+        this.protoFrame = null;
+        /** Время последней отрисовки туманности в секундах. */
+        this.protoPaint = 0;
+        /** Настройка уменьшения движения. */
+        this.motion = matchMedia('(prefers-reduced-motion: reduce)');
+        /** Обработчик браузерного кадра. */
+        this.onFrame = timestamp => this.loop(timestamp);
         this.resize();
         window.addEventListener('resize', () => this.resize());
-        this.loop();
+        requestAnimationFrame(this.onFrame);
     }
-    resize() { this.c.width=window.innerWidth; this.c.height=window.innerHeight; this.initStars();}
+
+    resize() {
+        this.c.width = window.innerWidth;
+        this.c.height = window.innerHeight;
+        this.initStars();
+        if (this.protoActive) this.drawProto(this.protoTime);
+    }
+
     initStars() {
         this.stars = [];
-        for(let i=0; i<150; i++) this.stars.push({
-            x:Math.random()*this.c.width, 
-            y:Math.random()*this.c.height, 
-            s:Math.random()*2,
-            a: Math.random()
-        });
+        const count = getGameStarCount(this.c.width, this.c.height);
+        for (let index = 0; index < count; index++) {
+            const distant = index >= 150;
+            this.stars.push({
+                x: Math.random() * this.c.width,
+                y: Math.random() * this.c.height,
+                s: Math.random() * (distant ? 1.25 : 2),
+                a: Math.random() * (distant ? .65 : 1)
+            });
+        }
     }
-    loop() {
+    /**
+     * Включает фон выбранной системы.
+     * @param {number} systemId Идентификатор текущей системы.
+     * @returns {void}
+     */
+    setSystem(systemId) {
+        if (systemId === 0 && !this.drawProto) this.drawProto = createProtoNebulaDraw(this.c, true);
+        const active = systemId === 0 && Boolean(this.drawProto);
+        if (active === this.protoActive) return;
+
+        this.protoActive = active;
+        this.protoFrame = null;
+        this.protoPaint = this.protoTime;
+        if (active) this.drawProto(this.protoTime);
+        else this.drawMovingStars();
+    }
+
+    /**
+     * Отрисовывает звёздное поле для остальных систем.
+     * @returns {void}
+     */
+    drawMovingStars() {
         this.ctx.clearRect(0,0,this.c.width,this.c.height);
         this.ctx.fillStyle = '#fff';
         this.stars.forEach(s => {
@@ -1034,7 +1365,30 @@ class Starfield {
             this.ctx.globalAlpha = s.a;
             this.ctx.beginPath(); this.ctx.arc(s.x, s.y, s.s, 0, 6.28); this.ctx.fill();
         });
-        requestAnimationFrame(()=>this.loop());
+        this.ctx.globalAlpha = 1;
+    }
+
+    /**
+     * Обновляет фон системы в браузерном кадре.
+     * @param {number} timestamp Время кадра в миллисекундах.
+     * @returns {void}
+     */
+    loop(timestamp) {
+        if (this.protoActive) {
+            if (!this.motion.matches && this.protoFrame !== null) {
+                this.protoTime += Math.min(timestamp - this.protoFrame, 100) / 1000;
+                const step = 1 / 24;
+                const sincePaint = this.protoTime - this.protoPaint;
+                if (sincePaint >= step) {
+                    this.drawProto(this.protoTime);
+                    this.protoPaint = this.protoTime - sincePaint % step;
+                }
+            }
+            this.protoFrame = timestamp;
+        } else {
+            this.drawMovingStars();
+        }
+        requestAnimationFrame(this.onFrame);
     }
 }
 
@@ -1047,7 +1401,14 @@ class ParticleSystem {
         window.addEventListener('resize', () => this.resize());
         this.loop();
     }
-    resize() { this.c.width=window.innerWidth; this.c.height=window.innerHeight; }
+    /**
+     * Подгоняет полотно частиц под размер окна.
+     * @returns {void}
+     */
+    resize() {
+        this.c.width = window.innerWidth;
+        this.c.height = window.innerHeight;
+    }
     spawn(x,y,c,n) {
         for(let i=0;i<n;i++) {
             const ang = Math.random()*6.28;
@@ -1061,7 +1422,7 @@ class ParticleSystem {
         }
     }
     loop() {
-        this.ctx.clearRect(0,0,this.c.width,this.c.height);
+        this.ctx.clearRect(0, 0, this.c.width, this.c.height);
         for(let i=this.p.length-1; i>=0; i--) {
             let pt = this.p[i]; 
             pt.x+=pt.vx; pt.y+=pt.vy; 

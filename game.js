@@ -3,6 +3,8 @@ class Game {
     constructor() {
         this.state = this.getEmptyState();
         this.prod = 0; 
+        /** Добыча энергии в секунду без временного усиления Сверхновой. */
+        this.normalProd = 0;
         this.click = 1; 
         this.crit = 0;
         this.critMult = 3;
@@ -53,6 +55,14 @@ class Game {
             activeModules: {}, // Активные эффекты модулей
             stasisBuffer: 0,
             achievements: [], 
+            /** Число завершённых коллапсов. */
+            collapses: 0,
+            /** Момент готовности следующего резонанса или null до исследования. */
+            protoResonanceAt: null,
+            /** Количество критических кликов по Прото-Звезде для открытия синхронизации. */
+            resonanceUses: 0,
+            /** Момент окончания усиления кликов Прото-Звезды. */
+            flowSyncUntil: 0,
             voidUpgrades: {},  // Улучшения Бездны
             artifacts: [],     // Найденные артефакты
             
@@ -118,12 +128,9 @@ class Game {
             const u = CONFIG.upgrades.find(x => x.id === uid);
             if(u && u.type === 'global') techGlobal *= u.multiplier;
         });
-        CONFIG.research.forEach(r => {
-            if(r.type === 'global' && this.state.achievements.includes(r.id)) techGlobal *= r.mult;
-        });
 
-        let globalMult = techGlobal * artGlobal * voidGlobal * (1 + this.state.dust * 0.01);
-        if(this.isActive('m_overcharge', now)) globalMult *= 5;
+        const globalMult = techGlobal * artGlobal * voidGlobal * (1 + this.state.dust * 0.01);
+        const overchargeMult = this.isActive('m_overcharge', now) ? 5 : 1;
 
         // 3. РАСЧЕТ ДОБЫЧИ ПО ВСЕМ СИСТЕМАМ (Галактическая сеть)
         let totalProd = 0;
@@ -154,29 +161,27 @@ class Game {
                 const v = sysConfig.visuals.find(x => x.id === vid);
                 if(v) sysMult *= v.mult;
             });
+            for (const research of CONFIG.research) {
+                if (research.system === sysId && this.state.achievements.includes(research.id)) sysMult *= research.mult;
+            }
 
             // Итоговая добыча системы (до глобальных бонусов)
             let sysFinal = sysBase * sysMult;
             
             // Сохраняем добычу ТЕКУЩЕЙ системы для отображения в UI (чтобы игрок видел вклад того, где он находится)
             if(sysId === this.state.currentSystem) {
-                this.currentSystemProd = sysFinal * globalMult;
+                this.currentSystemProd = sysFinal * globalMult * overchargeMult;
             }
 
             totalProd += sysFinal;
         });
 
-        this.prod = totalProd * globalMult;
+        this.normalProd = totalProd * globalMult;
+        this.prod = this.normalProd * overchargeMult;
 
         // 5. Сила клика
         let c = 1;
         if(this.state.upgrades.includes('c1')) c *= 2;
-        
-        CONFIG.research.forEach(r => {
-            if(this.state.achievements.includes(r.id) && r.type === 'click') {
-                c *= r.mult;
-            }
-        });
         
         c *= artClick;
         
@@ -187,17 +192,15 @@ class Game {
         this.click = (1 + (this.prod * 0.05)) * c; 
 
         // 6. Шанс крита
-        this.crit = 0.05; 
+        this.crit = this.state.currentSystem === 0 ? CONFIG.protoResonance.randomCritChance : .05;
         if(this.state.upgrades.includes('c_crit')) this.crit += 0.1;
-        CONFIG.research.forEach(r => {
-            if(this.state.achievements.includes(r.id) && r.type === 'crit') this.crit += r.val;
-        });
     }
 
     loop() {
         const now = Date.now();
         this.advanceTime(now);
         ui.updateModulesVisuals();
+        ui.updateProtoResonance(now);
         requestAnimationFrame(() => this.loop());
     }
 
@@ -268,10 +271,11 @@ class Game {
 
         const isFirst = comet.first;
         const { intervalMin, intervalMax } = CONFIG.comet;
+        const isRare = !isFirst && Math.random() < CONFIG.comet.rareChance;
         comet.first = false;
         comet.remaining = intervalMin + Math.random() * (intervalMax - intervalMin);
         this.save();
-        ui.spawnAnomaly(isFirst);
+        ui.spawnAnomaly(isFirst, isRare);
     }
 
     trySpawnArtifact() {
@@ -292,22 +296,92 @@ class Game {
         }
     }
 
+    /**
+     * Рассчитывает добычу от поимки кометы с учётом постоянного исследования.
+     * @param {boolean} isFirst Первая ли это комета в забеге.
+     * @param {object} [options] Редкость и случайное число для расчёта награды.
+     * @returns {number} Награда в целых единицах энергии.
+     */
+    getCometCatchReward(isFirst, { rare = false, roll = Math.random() } = {}) {
+        const early = this.state.unlockedSystems.length === 1;
+        const base = getCometReward(isFirst, early ? this.normalProd : this.prod, this.state.energy,
+            early ? CONFIG.comet.earlyReward : CONFIG.comet.standardReward, roll);
+        const analysis = CONFIG.cometAnalysis;
+        const researchMultiplier = this.state.achievements.includes(analysis.id) ? analysis.rewardMultiplier : 1;
+        const rarityMultiplier = rare && !isFirst ? CONFIG.comet.rareRewardMultiplier : 1;
+        return Math.round(base * researchMultiplier * rarityMultiplier);
+    }
+
+    /**
+     * Начисляет добычу за клик и охлаждает диск при крите по Прото-Звезде.
+     * @param {?object} e Событие клика с координатами для визуальных эффектов.
+     * @param {boolean} [silent] Пропустить ли визуальный отклик.
+     * @returns {void}
+     */
     clickCore(e, silent = false) {
+        const now = Date.now();
+        const sync = CONFIG.protoFlowSync;
+        const isProto = this.state.currentSystem === 0;
+        const isCrit = this.getProtoResonance(now) === 1 || Math.random() < this.crit;
+        const resonant = isProto && isCrit;
+        const coolsDisk = resonant && this.state.protoResonanceAt !== null;
+        if (coolsDisk) this.state.protoResonanceAt = now + this.getProtoResonanceDuration();
         let amt = this.click;
-        let isCrit = Math.random() < this.crit;
+        if (isProto && this.state.flowSyncUntil > now) amt *= sync.clickMultiplier;
         if(isCrit) amt *= this.critMult;
         
         this.addEnergy(amt);
 
         if(!silent && e && ui) {
             ui.floatText(amt, isCrit, e.clientX, e.clientY);
-            ui.triggerShockwave();
-            const color = CONFIG.systems[this.state.currentSystem].color;
-            ui.spawnParticles(e.clientX, e.clientY, color, isCrit ? 20 : 6);
+            const diskPulse = ui.triggerProtoStarPulse(isCrit, resonant);
+            if (!diskPulse) {
+                ui.triggerShockwave();
+                const color = CONFIG.systems[this.state.currentSystem].color;
+                ui.spawnParticles(e.clientX, e.clientY, color, isCrit ? 20 : 6);
+            }
+        }
+        if (resonant) {
+            const recordsResonance = this.state.resonanceUses < sync.required;
+            if (recordsResonance) {
+                this.state.resonanceUses++;
+                this.checkAchievements();
+            }
+            const synced = this.state.achievements.includes(sync.id);
+            if (synced) this.state.flowSyncUntil = now + sync.durationMs;
+            if (coolsDisk) ui.updateProtoResonance(now);
+            if (coolsDisk || synced || recordsResonance) this.save();
         }
     }
 
+    /**
+     * Возвращает заряд критического клика на Прото-Звезде.
+     * @param {number} now Текущее время в миллисекундах.
+     * @returns {?number} Доля заряда или null, если резонанс недоступен.
+     */
+    getProtoResonance(now) {
+        if (this.state.currentSystem !== 0 || this.state.protoResonanceAt === null) return null;
+        const remaining = this.state.protoResonanceAt - now;
+        return Math.max(0, Math.min(1, 1 - remaining / this.getProtoResonanceDuration()));
+    }
+
+    /**
+     * Возвращает период резонанса для совместно работающих построек Прото-Звезды.
+     * @param {object} [state] Игровое состояние для расчёта.
+     * @returns {number} Период резонанса в миллисекундах.
+     */
+    getProtoResonanceDuration(state = this.state) {
+        const { collectorId, converterId } = CONFIG.protoResonance;
+        const buildings = state.systemsData[0].buildings;
+        return getProtoResonanceDuration(Math.min(buildings[collectorId], buildings[converterId]));
+    }
+
     // --- MARKET LOGIC ---
+    /**
+     * Выбирает режим покупки построек для текущей вкладки браузера.
+     * @param {number} n Количество покупаемых построек или минус один для режима MAX.
+     * @returns {void}
+     */
     setBuyMult(n) {
         this.buyMult = n;
 
@@ -319,15 +393,25 @@ class Game {
             }
         });
 
+        ui.rememberView({ buyMult: n });
         ui.updateButtons();
     }
 
+    /**
+     * Рассчитывает количество, стоимость и доступность покупки.
+     * @param {string} type Тип покупки.
+     * @param {object} item Описание постройки или модификации.
+     * @returns {{count: number, cost: number, canAfford: boolean, freeMounts?: number}} Расчёт покупки и число свободных креплений, если они нужны.
+     */
     getBuyCalc(type, item) {
         // Расчет стоимости для разных типов товаров
         if (type === 'building') {
             const sysId = this.state.currentSystem;
             const sysData = this.state.systemsData[sysId];
             const currentCount = sysData.buildings[item.id] || 0;
+            const freeMounts = item.mountBuildingId
+                ? Math.max(0, (sysData.buildings[item.mountBuildingId] || 0) - currentCount)
+                : undefined;
             
             let amount = 0;
             let price = 0;
@@ -337,13 +421,15 @@ class Game {
             if (this.buyMult === -1) {
                 tempCost = getBuildingPrice(item, currentCount);
                 let tempEnergy = this.state.energy;
+                if (freeMounts === 0) return { count: 0, cost: tempCost, canAfford: false, freeMounts };
                 
                 // Если не хватает даже на 1
                 if (tempEnergy < tempCost) {
-                    return { count: 1, cost: tempCost, canAfford: false };
+                    return { count: 1, cost: tempCost, canAfford: false, freeMounts };
                 }
 
-                while (tempEnergy >= tempCost && amount < 1000) {
+                const limit = Math.min(1000, freeMounts ?? 1000);
+                while (tempEnergy >= tempCost && amount < limit) {
                     price += tempCost;
                     tempEnergy -= tempCost;
                     amount++;
@@ -360,7 +446,8 @@ class Game {
             return { 
                 count: amount, 
                 cost: price, 
-                canAfford: this.state.energy >= price 
+                canAfford: this.state.energy >= price && (freeMounts === undefined || amount <= freeMounts),
+                freeMounts
             };
         }
         
@@ -391,15 +478,22 @@ class Game {
             if (b) {
                 const calc = this.getBuyCalc('building', b);
                 if(calc.canAfford && calc.count > 0) {
+                    const previousDuration = this.getProtoResonanceDuration();
                     this.state.energy -= calc.cost;
                     // Обновляем количество в данных системы
                     this.state.systemsData[sysId].buildings[id] = 
                         (this.state.systemsData[sysId].buildings[id] || 0) + calc.count;
+                    const nextDuration = this.getProtoResonanceDuration();
+                    const now = Date.now();
+                    if (nextDuration !== previousDuration && this.state.protoResonanceAt > now) {
+                        const remaining = this.state.protoResonanceAt - now;
+                        this.state.protoResonanceAt = now + remaining * nextDuration / previousDuration;
+                    }
                     if (this.state.comet.remaining === null) {
                         this.state.comet.remaining = CONFIG.comet.firstDelay;
                     }
 
-                    ui.addOrbitObject(id); // Обновляем орбиту
+                    ui.addOrbitObject(b, calc.count);
                     success = true;
                 }
             }
@@ -469,12 +563,18 @@ class Game {
         }
     }
 
+    /**
+     * Активирует приобретённый протокол, если он готов к запуску.
+     * @param {string} id Идентификатор протокола.
+     * @returns {void}
+     */
     activateModule(id) {
         const now = Date.now();
         const mState = this.state.modules[id];
         const mConf = CONFIG.modules.find(x => x.id === id);
         
-        if(!mConf || !mState || !mState.unlocked || now < mState.cd) return;
+        const supernova = id === 'm_overcharge';
+        if (!mConf || !mState?.unlocked || now < mState.cd || (supernova && this.isActive(id, now))) return;
         this.advanceTime(now);
 
         let activated = false;
@@ -495,7 +595,7 @@ class Game {
             mState.cd = now + (mConf.cd * 1000);
             this.recalc();
             ui.renderModules();
-            ui.triggerShockwave();
+            ui.triggerProtocolEffect(id);
         }
     }
 
@@ -504,24 +604,37 @@ class Game {
     }
 
     // --- RESEARCH ---
+    /**
+     * Завершает исследование и запускает первый заряд резонанса, когда он открывается.
+     * @param {string} id Идентификатор исследования.
+     * @returns {boolean} Было ли исследование впервые завершено.
+     */
+    completeResearch(id) {
+        if (this.state.achievements.includes(id)) return false;
+        this.state.achievements.push(id);
+        if (id === CONFIG.protoResonance.researchId) {
+            this.state.protoResonanceAt = Date.now() + this.getProtoResonanceDuration();
+        }
+        return true;
+    }
+
+    /**
+     * Завершает исследования, для которых выполнены условия текущего забега.
+     * @returns {void}
+     */
     checkAchievements() {
         let changed = false;
-        // Простой подсчет общего количества построек во всех системах
-        let totalBuilds = 0;
-        Object.values(this.state.systemsData).forEach(sys => {
-            Object.values(sys.buildings).forEach(count => totalBuilds += count);
-        });
 
         CONFIG.research.forEach(r => {
             if(this.state.achievements.includes(r.id)) return;
             
-            let pass = false;
-            if(r.req.energy && this.state.totalEnergy >= r.req.energy) pass = true;
-            if(r.req.dust && this.state.dust >= r.req.dust) pass = true;
-            if(r.req.build_count && totalBuilds >= r.req.build_count) pass = true;
+            const { energy = 0, resonances = 0, collapses = 0, research, buildings = [] } = r.req;
+            const pass = this.state.totalEnergy >= energy && this.state.resonanceUses >= resonances
+                && this.state.collapses >= collapses
+                && (!research || this.state.achievements.includes(research))
+                && buildings.every(({ system, id, count }) => this.state.systemsData[system].buildings[id] >= count);
 
-            if(pass) {
-                this.state.achievements.push(r.id);
+            if(pass && this.completeResearch(r.id)) {
                 ui.showNotification(`ИССЛЕДОВАНИЕ: ${r.name}`);
                 changed = true;
             }
@@ -529,15 +642,15 @@ class Game {
 
         if(changed) {
             this.recalc();
-            ui.renderResearch();
+            ui.updateResearch();
         }
     }
 
     // --- PRESTIGE ---
     getPrestigeGain() {
-        if(this.state.totalEnergy < 1000000) return 0;
+        if(this.state.totalEnergy < CONFIG.collapseEnergyBase) return 0;
         const system = CONFIG.systems[this.state.currentSystem];
-        return Math.floor(Math.sqrt(this.state.totalEnergy / 1000000) * system.dMult);
+        return Math.floor(Math.sqrt(this.state.totalEnergy / CONFIG.collapseEnergyBase) * system.dMult);
     }
 
     doPrestige() {
@@ -548,6 +661,8 @@ class Game {
         nextState.voidUpgrades = this.state.voidUpgrades;
         nextState.unlockedSystems = this.state.unlockedSystems;
         nextState.dust = this.state.dust + gain;
+        nextState.collapses = this.state.collapses + 1;
+        nextState.achievements.push(CONFIG.cometAnalysis.id);
         nextState.artifacts = this.state.artifacts;
         if(this.hasMapAccess()) nextState.upgrades.push('sys_exp');
         nextState.energy = (nextState.voidUpgrades.v_start || 0) * 5000;
@@ -656,6 +771,10 @@ class Game {
         state.dust = number(saved.dust);
         state.upgrades = ids(saved.upgrades, CONFIG.upgrades);
         state.achievements = ids(saved.achievements, CONFIG.research);
+        if (!Object.hasOwn(saved, 'collapses')) {
+            // Старая «Звёздная пыль» подтверждает коллапс. Остальные старые исследования имели другие условия.
+            state.achievements = state.achievements.filter(id => id === CONFIG.cometAnalysis.id);
+        }
         state.artifacts = ids(saved.artifacts, CONFIG.artifacts);
         state.unlockedSystems = ids([0, ...ids(saved.unlockedSystems, CONFIG.systems)], CONFIG.systems);
         if(state.unlockedSystems.includes(saved.currentSystem)) state.currentSystem = saved.currentSystem;
@@ -669,6 +788,10 @@ class Game {
             for(const building of system.buildings) {
                 target.buildings[building.id] = count(buildings[building.id]);
             }
+        }
+        if (state.achievements.includes(CONFIG.protoResonance.researchId)) {
+            const fullAt = Date.now() + this.getProtoResonanceDuration(state);
+            state.protoResonanceAt = Math.min(fullAt, number(saved.protoResonanceAt ?? fullAt));
         }
 
         if (Object.hasOwn(saved, 'comet')) {
@@ -686,11 +809,18 @@ class Game {
             const level = count(voidUpgrades[upgrade.id], upgrade.max);
             if(level > 0) state.voidUpgrades[upgrade.id] = level;
         }
+        const hadCollapse = state.dust > 0 || Object.keys(state.voidUpgrades).length > 0 || state.achievements.includes(CONFIG.cometAnalysis.id);
+        state.collapses = count(saved.collapses ?? (hadCollapse ? 1 : 0));
+        if (state.collapses > 0 && !state.achievements.includes(CONFIG.cometAnalysis.id)) state.achievements.push(CONFIG.cometAnalysis.id);
+        state.resonanceUses = count(saved.resonanceUses, CONFIG.protoFlowSync.required);
+        if (state.achievements.includes(CONFIG.protoFlowSync.id)) {
+            state.flowSyncUntil = Math.min(Date.now() + CONFIG.protoFlowSync.durationMs, number(saved.flowSyncUntil));
+        }
 
         const modules = record(saved.modules);
         const activeModules = record(saved.activeModules);
         for(const module of CONFIG.modules) {
-            if(!record(modules[module.id]).unlocked) continue;
+            if (!record(modules[module.id]).unlocked) continue;
             state.modules[module.id] = { unlocked: true, cd: number(modules[module.id].cd) };
             const end = number(activeModules[module.id]);
             if(module.duration > 0 && end > 0) state.activeModules[module.id] = end;

@@ -1,5 +1,6 @@
 (() => {
-    const satellite = CONFIG.systems[0].buildings.find(building => building.id === CONFIG.starterSatelliteId);
+    /** Цена и добыча спутника в показанных версиях. */
+    const satellite = { baseCost: 15, baseProd: 0.5 };
     const display = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 3 });
     const firstCollapseBonus = 1.01;
 
@@ -20,16 +21,16 @@
     function renderInheritance(root) {
         const sides = [
             { version: '1.0.1', starterCount: 0, energy: 0, count: 0 },
-            { version: '1.0.2', starterCount: 1, energy: 0, count: 0 }
+            { version: '1.0.2', starterCount: 1, energy: 0, count: 1 }
         ];
         let seconds = 0;
         root.innerHTML = `
-            <div class="controls">
-                <button class="primary" type="button" data-collapse>Выполнить коллапс</button>
-                <button type="button" data-wait disabled>Пропустить 10 секунд</button>
+            <div class="demo-actions paired-demo-actions">
+                <button class="primary" type="button" data-wait>Пропустить 10 секунд</button>
+                <button type="button" data-collapse>Повторить коллапс</button>
             </div>
-            <p class="muted" data-time>Прото-Звезда выработала 1 млн энергии. Коллапс принесёт 1 ✦.</p>
-            <div class="results inheritance-results" hidden>
+            <p class="muted" data-time></p>
+            <div class="results inheritance-results">
                 ${sides.map(side => `
                     <article class="result">
                         <h4 class="result-name">В ${side.version}</h4>
@@ -59,7 +60,7 @@
             time.textContent = `Новый забег · 1 ✦ · прошло ${seconds} с`;
             for (const [index, side] of sides.entries()) {
                 const card = cards[index];
-                const price = getBuildingPrice(satellite, side.count);
+                const price = Math.floor(satellite.baseCost * 1.15 ** side.count);
                 card.querySelector('[data-energy]').textContent = `${display.format(side.energy)} ⚡`;
                 card.querySelector('[data-production]').textContent =
                     `Спутники ${side.count} · +${display.format(production(side.count))} ⚡/с`;
@@ -78,9 +79,6 @@
                 side.energy = 0;
                 side.count = side.starterCount;
             }
-            comparisons.hidden = false;
-            collapse.textContent = 'Повторить коллапс';
-            wait.disabled = false;
             renderState();
             if (!reduceMotion.matches) {
                 comparisons.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, easing: 'ease-out' });
@@ -100,13 +98,36 @@
                 renderState();
             });
             card.querySelector('[data-buy]').addEventListener('click', () => {
-                const price = getBuildingPrice(satellite, side.count);
+                const price = Math.floor(satellite.baseCost * 1.15 ** side.count);
                 if (side.energy < price) return;
                 side.energy -= price;
                 side.count += 1;
                 renderState();
             });
         }
+        renderState();
+    }
+
+    /**
+     * Показывает подсказку на карточке первого спутника.
+     * @param {HTMLElement} root Панель сравнения.
+     * @returns {void}
+     */
+    function renderStarterGoal(root) {
+        root.innerHTML = `
+            <div class="results inheritance-results">
+                <article class="result">
+                    <h4 class="result-name">В 1.0.1</h4>
+                    <strong>15 ⚡</strong>
+                    <p class="muted">Цена спутника.</p>
+                </article>
+                <article class="result after">
+                    <h4 class="result-name">В 1.0.2</h4>
+                    <strong>До покупки 5 ⚡</strong>
+                    <progress class="release-progress" value="10" max="15" aria-label="Накоплено 10 из 15 энергии"></progress>
+                    <p class="muted">Накоплено 10 из 15 энергии.</p>
+                </article>
+            </div>`;
     }
 
     window.nebulaDemoReleases ??= [];
@@ -114,16 +135,20 @@
         version: '1.0.2',
         title: 'Версия 1.0.2',
         summary: 'После коллапса один спутник уже на орбите. В начале игры карточка спутника показывает, сколько энергии осталось до покупки.',
-        scenarios: [
+        cards: [
             {
                 title: 'Спутник после коллапса',
-                description: 'Выполните коллапс, затем сравните, сколько энергии принесут десять секунд ожидания. На обе звезды можно нажимать.',
+                description: 'В примере оба забега начинаются после коллапса за одну единицу пыли. В 1.0.2 спутник уже на орбите и приносит 0,505 энергии в секунду.',
                 render: renderInheritance
+            },
+            {
+                title: 'Покупка первого спутника',
+                description: 'В магазине сразу видно, сколько осталось до спутника и когда накопленной энергии хватает.',
+                render: renderStarterGoal
             }
         ],
         notes: [
-            'Подсказка на карточке исчезает после покупки второго спутника.',
-            'В обоих забегах вы получили по 1 ✦. Клики показаны с обычной силой.'
+            'Подсказка на карточке исчезает после покупки второго спутника.'
         ]
     });
 })();
