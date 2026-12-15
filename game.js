@@ -55,6 +55,8 @@ class Game {
             activeModules: {}, // Активные эффекты модулей
             stasisBuffer: 0,
             achievements: [], 
+            /** Узлы, уже обнаруженные на карте исследований. */
+            discoveredResearch: [],
             /** Число завершённых коллапсов. */
             collapses: 0,
             /** Момент готовности следующего резонанса или null до исследования. */
@@ -98,7 +100,6 @@ class Game {
         requestAnimationFrame((t) => this.loop(t));
         
         setInterval(() => this.save(), 15000);
-        setInterval(() => this.checkAchievements(), 1000);
         window.addEventListener('pagehide', () => this.save());
     }
 
@@ -345,7 +346,7 @@ class Game {
             const recordsResonance = this.state.resonanceUses < sync.required;
             if (recordsResonance) {
                 this.state.resonanceUses++;
-                this.checkAchievements();
+                ui.updateResearch();
             }
             const synced = this.state.achievements.includes(sync.id);
             if (synced) this.state.flowSyncUntil = now + sync.durationMs;
@@ -605,13 +606,12 @@ class Game {
 
     // --- RESEARCH ---
     /**
-     * Завершает исследование и запускает первый заряд резонанса, когда он открывается.
+     * Записывает завершение исследования и запускает нагрев диска при открытии резонанса.
      * @param {string} id Идентификатор исследования.
      * @returns {boolean} Было ли исследование впервые завершено.
      */
     completeResearch(id) {
-        if (this.state.achievements.includes(id)) return false;
-        this.state.achievements.push(id);
+        if (!recordCompletedResearch(this.state, id)) return false;
         if (id === CONFIG.protoResonance.researchId) {
             this.state.protoResonanceAt = Date.now() + this.getProtoResonanceDuration();
         }
@@ -619,31 +619,18 @@ class Game {
     }
 
     /**
-     * Завершает исследования, для которых выполнены условия текущего забега.
-     * @returns {void}
+     * Выдаёт награду за исследование с выполненными условиями.
+     * @param {string} id Идентификатор выбранного исследования.
+     * @returns {boolean} Была ли получена награда.
      */
-    checkAchievements() {
-        let changed = false;
-
-        CONFIG.research.forEach(r => {
-            if(this.state.achievements.includes(r.id)) return;
-            
-            const { energy = 0, resonances = 0, collapses = 0, research, buildings = [] } = r.req;
-            const pass = this.state.totalEnergy >= energy && this.state.resonanceUses >= resonances
-                && this.state.collapses >= collapses
-                && (!research || this.state.achievements.includes(research))
-                && buildings.every(({ system, id, count }) => this.state.systemsData[system].buildings[id] >= count);
-
-            if(pass && this.completeResearch(r.id)) {
-                ui.showNotification(`ИССЛЕДОВАНИЕ: ${r.name}`);
-                changed = true;
-            }
-        });
-
-        if(changed) {
-            this.recalc();
-            ui.updateResearch();
-        }
+    claimResearch(id) {
+        const research = CONFIG.research.find(item => item.id === id);
+        if (!research || !isResearchRewardReady(research, this.state) || !this.completeResearch(id)) return false;
+        this.recalc();
+        this.save();
+        ui.updateResearch();
+        ui.showNotification(`ИССЛЕДОВАНИЕ: ${research.name}`);
+        return true;
     }
 
     // --- PRESTIGE ---
@@ -662,7 +649,8 @@ class Game {
         nextState.unlockedSystems = this.state.unlockedSystems;
         nextState.dust = this.state.dust + gain;
         nextState.collapses = this.state.collapses + 1;
-        nextState.achievements.push(CONFIG.cometAnalysis.id);
+        nextState.achievements = CONFIG.research.filter(item => item.permanent && this.state.achievements.includes(item.id)).map(item => item.id);
+        nextState.discoveredResearch = [...getVisibleResearchIds(this.state)];
         nextState.artifacts = this.state.artifacts;
         if(this.hasMapAccess()) nextState.upgrades.push('sys_exp');
         nextState.energy = (nextState.voidUpgrades.v_start || 0) * 5000;
@@ -771,6 +759,7 @@ class Game {
         state.dust = number(saved.dust);
         state.upgrades = ids(saved.upgrades, CONFIG.upgrades);
         state.achievements = ids(saved.achievements, CONFIG.research);
+        state.discoveredResearch = ids(saved.discoveredResearch, CONFIG.research);
         if (!Object.hasOwn(saved, 'collapses')) {
             // Старая «Звёздная пыль» подтверждает коллапс. Остальные старые исследования имели другие условия.
             state.achievements = state.achievements.filter(id => id === CONFIG.cometAnalysis.id);
@@ -811,7 +800,7 @@ class Game {
         }
         const hadCollapse = state.dust > 0 || Object.keys(state.voidUpgrades).length > 0 || state.achievements.includes(CONFIG.cometAnalysis.id);
         state.collapses = count(saved.collapses ?? (hadCollapse ? 1 : 0));
-        if (state.collapses > 0 && !state.achievements.includes(CONFIG.cometAnalysis.id)) state.achievements.push(CONFIG.cometAnalysis.id);
+        state.discoveredResearch = [...getVisibleResearchIds(state)];
         state.resonanceUses = count(saved.resonanceUses, CONFIG.protoFlowSync.required);
         if (state.achievements.includes(CONFIG.protoFlowSync.id)) {
             state.flowSyncUntil = Math.min(Date.now() + CONFIG.protoFlowSync.durationMs, number(saved.flowSyncUntil));

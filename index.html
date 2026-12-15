@@ -9,6 +9,7 @@
     <link rel="stylesheet" href="style.css">
     <link rel="stylesheet" href="ui.css">
     <link rel="stylesheet" href="visuals.css">
+    <link rel="stylesheet" href="research.css">
 </head>
 <body>
 
@@ -41,8 +42,11 @@
         <div id="modulesContainer"></div>
         
         <div style="margin-top: auto;">
+            <button type="button" class="research-pin" id="researchPin" onclick="ui.openTrackedResearch()" hidden>
+                <strong></strong><span></span>
+            </button>
              <button class="btn-nav btn-research" onclick="ui.openModal('researchModal')">
-                <span>🧬</span> Исследования
+                <span>🧬</span> Исследования <span id="researchReadyCount" class="research-ready-count" aria-hidden="true" hidden></span>
             </button>
         </div>
     </div>
@@ -205,13 +209,16 @@
             <div style="text-align: left; background: rgba(255,255,255,0.05); padding: 15px; border-radius: 5px; margin: 16px 0; font-size: 0.9rem; color: #ccc;">
                 <strong style="color: var(--danger)">ВЫ ПОТЕРЯЕТЕ:</strong><br>
                 • Всю энергию<br>
-                • Постройки, модификации, протоколы и исследования текущего забега<br>
-                • Технологии, кроме Варп-Двигателя<br><br>
+                • Постройки, модификации и протоколы<br>
+                • Технологии, кроме Варп-Двигателя<br>
+                <span id="collapseLostResearch"></span>
+                <p id="collapsePendingResearch" hidden></p>
+                <br>
                 <strong style="color: var(--success)">ВЫ СОХРАНИТЕ:</strong><br>
                 • Улучшения Бездны<br>
                 • Доступ к карте и открытым системам<br>
                 • Артефакты и текущую Космическую Пыль<br>
-                • «Анализ комет» (открывается после первого коллапса)
+                <span id="collapseKeptResearch"></span>
             </div>
 
             <div style="background: rgba(255,215,0,0.1); padding: 16px; margin-bottom: 20px; border: 1px solid rgba(255,215,0,0.3); border-radius: 8px;">
@@ -229,14 +236,14 @@
     </div>
 </div>
 
-<div id="researchModal" class="modal-overlay">
+<div id="researchModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="researchTitle">
     <div class="modal">
         <div class="modal-header">
-            <span class="modal-title">ЖУРНАЛ ИССЛЕДОВАНИЙ</span>
-            <button class="close-modal" onclick="ui.closeModal('researchModal')">&times;</button>
+            <span class="modal-title" id="researchTitle">Древо исследований</span>
+            <button type="button" class="close-modal" onclick="ui.closeModal('researchModal')" aria-label="Закрыть древо исследований">&times;</button>
         </div>
         <div class="modal-body">
-            <div id="researchGrid" class="research-grid"></div>
+            <div id="researchGrid" class="research-workbench"></div>
         </div>
     </div>
 </div>
@@ -247,6 +254,8 @@
 <script src="protoStarRenderer.js"></script>
 <script src="protoInstallationRenderer.js"></script>
 <script src="cometRenderer.js"></script>
+<script src="researchNebula.js"></script>
+<script src="researchTree.js"></script>
 <script src="game.js"></script>
 <script src="ui.js"></script>
 <script src="debug.js"></script>

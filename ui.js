@@ -12,10 +12,14 @@ class UI {
             sysName: document.getElementById('systemNameDisplay'),
             sysIcon: document.getElementById('sysIcon'),
             solar: document.getElementById('solarSystem'),
-            /** Окно журнала исследований. */
+            /** Окно древа исследований. */
             researchModal: document.getElementById('researchModal'),
-            /** Сетка карточек исследований. */
+            /** Контейнер схемы исследований. */
             researchGrid: document.getElementById('researchGrid'),
+            /** Кнопка отмеченной цели в панели протоколов. */
+            researchPin: document.getElementById('researchPin'),
+            /** Число готовых к получению наград в кнопке исследований. */
+            researchReadyCount: document.getElementById('researchReadyCount'),
             /** Полотно Прото-Звезды. */
             protoStar: document.getElementById('protoStarSurface'),
             /** Полотно светового отклика Прото-Звезды. */
@@ -38,8 +42,13 @@ class UI {
         this.orbitSystem = null;
         /** Отрисовщик Прото-Звезды. */
         this.protoStarRenderer = new ProtoStarRenderer(this.els.protoStar, null, this.els.protoStarPulse, this.els.protoStarFlare);
-        /** Карточки журнала и элементы их счётчиков. */
-        this.researchCards = [];
+        /** Общее древо исследований. */
+        this.researchTree = new ResearchTree(this.els.researchGrid, this.viewState.research, research => {
+            this.rememberView({ research });
+            this.updateResearch();
+        }, id => game.claimResearch(id));
+        /** Система, из окна карты которой было открыто древо. */
+        this.researchMapOrigin = null;
 
         this.coronaBars = [];
         this.coronaAnim = null;
@@ -62,7 +71,7 @@ class UI {
         this.renderVoidShop();
         this.renderMap();
         this.renderModules();
-        this.renderResearch();
+        this.els.researchModal.addEventListener('keydown', event => this.handleResearchKeys(event));
         
         const coreBtn = document.getElementById('coreButton');
         coreBtn.addEventListener('click', event => {
@@ -75,6 +84,7 @@ class UI {
         });
 
         document.querySelectorAll('.modal-overlay').forEach(modal => { modal.inert = true; });
+        this.updateResearch();
         this.restoreView();
         
         this.addSettingsButtons();
@@ -978,6 +988,7 @@ class UI {
             
             const art = CONFIG.artifacts.find(a => a.systemId === sys.id);
             const hasArt = art && game.state.artifacts.includes(art.id);
+            const hasResearch = CONFIG.research.some(item => getResearchScope(item) === sys.id);
 
             const div = document.createElement('div');
             div.className = `star-system-card ${isActive ? 'active-sys' : ''} ${!isUnlocked && !canUnlock ? 'locked' : ''}`;
@@ -994,6 +1005,7 @@ class UI {
                 <p style="font-size:0.8rem; color:#aaa; margin-bottom:5px;">E x${sys.eMult} | D x${sys.dMult}</p>
                 ${hasArt ? `<div style="color:gold; font-size:0.8rem; margin:5px 0;">★ Артефакт найден</div>` : (isUnlocked && art ? `<div style="color:#555; font-size:0.8rem;">Артефакт не найден</div>` : '')}
                 ${btnHtml}
+                ${hasWarp && hasResearch ? `<button type="button" class="map-research-link" data-system-research="${sys.id}" aria-label="Исследования: ${sys.name}" onclick="ui.openSystemResearch(${sys.id})">Исследования</button>` : ''}
             `;
             grid.appendChild(div);
         });
@@ -1076,76 +1088,98 @@ class UI {
 
     // --- ИССЛЕДОВАНИЯ ---
     /**
-     * Создаёт карточки журнала исследований.
+     * Закрывает древо по Escape и удерживает фокус в открытом окне.
+     * @param {KeyboardEvent} event Событие клавиатуры.
      * @returns {void}
      */
-    renderResearch() {
-        const grid = this.els.researchGrid;
-        grid.innerHTML = `
-            <div style="grid-column: 1/-1; padding: 10px; background: rgba(0,255,157,0.05); border: 1px dashed var(--success); color: #aaa; font-size: 0.8rem; margin-bottom: 15px; text-align: center;">
-                Исследования происходят автоматически при выполнении условий.
-            </div>
-        `;
-        this.researchCards = CONFIG.research.map(research => {
-            const card = document.createElement('div');
-            card.className = 'research-item';
-            const cycleHint = research.id === CONFIG.protoResonance.researchId ? '<span class="res-cycle"></span>' : '';
-            card.innerHTML = `
-                <div class="res-header">
-                    <h4>${research.name}</h4>
-                    <span class="res-status"></span>
-                </div>
-                <div class="res-req"></div>
-                <div style="font-size: 0.85rem; color: #ccc;">
-                    Награда: <span style="color:var(--primary)">${research.reward}${cycleHint}</span>
-                </div>
-            `;
-            grid.appendChild(card);
-            return {
-                research,
-                card,
-                status: card.querySelector('.res-status'),
-                requirements: card.querySelector('.res-req'),
-                cycle: card.querySelector('.res-cycle')
-            };
-        });
+    handleResearchKeys(event) {
+        if (event.key === 'Escape') {
+            event.preventDefault();
+            this.closeModal('researchModal');
+            return;
+        }
+        if (event.key !== 'Tab') return;
+        const controls = [...this.els.researchModal.querySelectorAll('button:not(:disabled), [tabindex="0"]')]
+            .filter(control => control.getClientRects().length > 0);
+        const first = controls[0];
+        const last = controls.at(-1);
+        if (event.shiftKey ? event.target === first : event.target === last) {
+            event.preventDefault();
+            (event.shiftKey ? last : first).focus();
+        }
     }
 
     /**
-     * Обновляет прогресс и статусы в открытом журнале исследований.
+     * Открывает общее древо с карты и выделяет указанную систему.
+     * @param {number} systemId Идентификатор выбранной системы.
+     * @returns {void}
+     */
+    openSystemResearch(systemId) {
+        this.closeModal('mapModal');
+        this.researchMapOrigin = systemId;
+        this.openModal('researchModal');
+        this.researchTree.visitSystem(systemId);
+    }
+
+    /**
+     * Открывает общее древо на отмеченном исследовании.
+     * @returns {void}
+     */
+    openTrackedResearch() {
+        const tracked = this.researchTree.getTracked();
+        if (!tracked) return;
+        this.openModal('researchModal');
+        this.researchTree.visitNode(tracked.id);
+    }
+
+    /**
+     * Обновляет прогресс в древе исследований и на карточке выбранной цели.
      * @returns {void}
      */
     updateResearch() {
-        if (!this.els.researchModal.classList.contains('open')) return;
-        const { achievements, totalEnergy, resonanceUses, systemsData } = game.state;
-
-        for (const { research, card, status, requirements, cycle } of this.researchCards) {
-            const done = achievements.includes(research.id);
-            const label = done ? '✓ ИЗУЧЕНО' : '🔒 ОЖИДАНИЕ';
-            if (status.textContent !== label) {
-                status.textContent = label;
-                card.classList.toggle('completed', done);
-            }
-
-            const { energy, resonances, collapses, research: prerequisite, buildings = [] } = research.req;
-            const reqText = [];
-            if (energy) reqText.push(`Выработано ${format(Math.min(totalEnergy, energy))} / ${format(energy)} ⚡`);
-            if (prerequisite) reqText.push(`Изучить «${CONFIG.research.find(item => item.id === prerequisite).name}»`);
-            if (resonances) reqText.push(`Криты по Прото-Звезде ${Math.min(resonanceUses, resonances)} / ${resonances}`);
-            if (collapses) reqText.push('Совершить первый коллапс');
-            for (const { system, id, count } of buildings) {
-                const owned = systemsData[system].buildings[id];
-                const name = CONFIG.systems[system].buildings.find(building => building.id === id).name;
-                reqText.push(`${name} ${Math.min(owned, count)} / ${count}`);
-            }
-            const progress = `Цель: ${reqText.join(' | ')}`;
-            if (requirements.textContent !== progress) requirements.textContent = progress;
-
-            if (cycle) {
-                const hint = ` Цикл ${format(game.getProtoResonanceDuration() / 1000)} с. Минимум ${CONFIG.protoResonance.minMs / 1000} с.`;
-                if (cycle.textContent !== hint) cycle.textContent = hint;
-            }
+        const visible = this.els.researchModal.classList.contains('open');
+        this.researchTree.update(game.state, visible ? game.getProtoResonanceDuration() : null, visible);
+        const ready = CONFIG.research.filter(item => isResearchRewardReady(item, game.state));
+        const badge = this.els.researchReadyCount;
+        badge.hidden = ready.length === 0;
+        if (badge.textContent !== String(ready.length)) {
+            badge.textContent = String(ready.length);
+            badge.closest('button').setAttribute('aria-label', ready.length ? `Исследования, готовых наград: ${ready.length}` : 'Исследования');
         }
+        const tracked = this.researchTree.getTracked();
+        const pin = this.els.researchPin;
+        pin.hidden = !tracked;
+        if (tracked) {
+            const title = pin.querySelector('strong');
+            const status = pin.querySelector('span');
+            const condition = tracked.condition;
+            const progress = condition?.prerequisite ? condition.label
+                : condition ? `${condition.label} · ${format(condition.value)} / ${format(condition.max)}`
+                    : tracked.done ? 'Изучено' : 'Награда готова';
+            if (title.textContent !== tracked.name) title.textContent = tracked.name;
+            if (status.textContent !== progress) status.textContent = progress;
+        }
+        if (document.getElementById('prestigeModal').classList.contains('open')) this.updateCollapseResearch(ready);
+    }
+
+    /**
+     * Показывает, какие исследования меняются при ближайшем коллапсе.
+     * @param {object[]} [ready] Исследования с готовыми наградами.
+     * @returns {void}
+     */
+    updateCollapseResearch(ready = CONFIG.research.filter(item => isResearchRewardReady(item, game.state))) {
+        const learned = CONFIG.research.filter(item => game.state.achievements.includes(item.id));
+        const lost = learned.filter(item => !item.permanent).map(item => `«${item.name}»`).join(', ');
+        const kept = learned.filter(item => item.permanent).map(item => `«${item.name}»`).join(', ');
+        const lostText = document.getElementById('collapseLostResearch');
+        lostText.hidden = !lost;
+        if (lost) lostText.textContent = `• Исследования на забег: ${lost}`;
+        document.getElementById('collapseKeptResearch').textContent = kept
+            ? `• Постоянные исследования: ${kept}` : '• После первого коллапса можно забрать награду «Анализа комет»';
+        const pending = ready.filter(item => !item.permanent).map(item => `«${item.name}»`).join(', ');
+        const pendingText = document.getElementById('collapsePendingResearch');
+        pendingText.hidden = !pending;
+        pendingText.textContent = pending ? `Готовые награды за этот забег: ${pending}. Их можно забрать перед коллапсом.` : '';
     }
 
     // --- ЭФФЕКТЫ ---
@@ -1274,7 +1308,12 @@ class UI {
         const modal = document.getElementById(id);
         modal.inert = false;
         modal.classList.add('open');
-        if(id === 'researchModal') this.updateResearch();
+        if(id === 'researchModal') {
+            this.updateResearch();
+            this.researchTree.restorePosition();
+            modal.querySelector('.close-modal').focus();
+        }
+        if(id === 'prestigeModal') this.updateCollapseResearch();
         this.rememberView({ modal: id === 'prestigeModal' ? null : id });
     }
 
@@ -1288,6 +1327,16 @@ class UI {
         modal.inert = true;
         modal.classList.remove('open');
         if (this.viewState.modal === id) this.rememberView({ modal: null });
+        if (id === 'researchModal') {
+            this.researchTree.setVisible(false);
+            const origin = this.researchMapOrigin;
+            this.researchMapOrigin = null;
+            if (origin === null) document.querySelector('.btn-research').focus();
+            else {
+                this.openModal('mapModal');
+                document.querySelector(`[data-system-research="${origin}"]`)?.focus();
+            }
+        }
     }
 }
 

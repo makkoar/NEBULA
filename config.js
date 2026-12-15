@@ -10,6 +10,84 @@ function format(n, fixed = false) {
 }
 
 /**
+ * Возвращает систему, в которой действует исследование.
+ * @param {object} research Описание исследования.
+ * @returns {?number} Идентификатор системы или null для общего эффекта.
+ */
+function getResearchScope(research) {
+    return research.scopeSystem ?? research.system ?? null;
+}
+
+/**
+ * Определяет, какие узлы уже открылись на карте исследований.
+ * @param {object} state Состояние забега и история сделанных открытий.
+ * @returns {Set<string>} Идентификаторы видимых исследований.
+ */
+function getVisibleResearchIds(state) {
+    const discovered = new Set(state.discoveredResearch ?? []);
+    const completed = new Set(state.achievements);
+    const systems = new Set(state.unlockedSystems);
+    for (const item of CONFIG.research) {
+        const scope = getResearchScope(item);
+        const prerequisite = item.req.research;
+        if (completed.has(item.id) || ((scope === null || systems.has(scope))
+            && (!prerequisite || completed.has(prerequisite)))) {
+            discovered.add(item.id);
+        }
+    }
+    return discovered;
+}
+
+/**
+ * Перечисляет условия исследования с текущими значениями.
+ * @param {object} research Описание исследования.
+ * @param {object} state Состояние забега.
+ * @returns {object[]} Условия и их прогресс.
+ */
+function getResearchRequirements(research, state) {
+    const { energy, resonances, collapses, research: prerequisite, buildings = [] } = research.req;
+    const conditions = [];
+    if (prerequisite) {
+        const name = CONFIG.research.find(item => item.id === prerequisite).name;
+        conditions.push({ label: `Изучить «${name}»`, value: Number(state.achievements.includes(prerequisite)), max: 1, prerequisite });
+    }
+    if (energy) conditions.push({ label: 'Добыто энергии', value: Math.floor(state.totalEnergy), max: energy });
+    if (collapses) conditions.push({ label: 'Коллапсы', value: state.collapses, max: collapses });
+    for (const { system, id, count } of buildings) {
+        const name = CONFIG.systems[system].buildings.find(item => item.id === id).name;
+        conditions.push({ label: name, value: state.systemsData[system].buildings[id], max: count });
+    }
+    if (resonances) conditions.push({ label: 'Криты по Прото-Звезде', value: state.resonanceUses, max: resonances });
+    return conditions.map(condition => ({ ...condition, value: Math.min(condition.max, condition.value) }));
+}
+
+/**
+ * Проверяет, получена ли возможность забрать награду исследования.
+ * @param {object} research Описание исследования.
+ * @param {object} state Состояние забега.
+ * @param {object[]} [conditions] Уже рассчитанные условия исследования.
+ * @returns {boolean} Можно ли получить награду.
+ */
+function isResearchRewardReady(research, state, conditions) {
+    const scope = getResearchScope(research);
+    return !state.achievements.includes(research.id) && (scope === null || state.unlockedSystems.includes(scope))
+        && (conditions ?? getResearchRequirements(research, state)).every(condition => condition.value >= condition.max);
+}
+
+/**
+ * Применяет подтверждённое завершение исследования и раскрывает следующие узлы.
+ * @param {object} state Состояние забега.
+ * @param {string} id Идентификатор исследования.
+ * @returns {boolean} Изменилось ли состояние исследования.
+ */
+function recordCompletedResearch(state, id) {
+    if (state.achievements.includes(id)) return false;
+    state.achievements.push(id);
+    state.discoveredResearch = [...getVisibleResearchIds(state)];
+    return true;
+}
+
+/**
  * Возвращает цену следующей постройки этого типа.
  * @param {object} building Описание постройки.
  * @param {number} count Количество построек этого типа.
@@ -76,7 +154,7 @@ function getCometReward(isFirst, production, energy, reward = CONFIG.comet.stand
 }
 
 const CONFIG = {
-    version: '1.0.4',
+    version: '1.0.5',
 
     /** Идентификатор спутника, с которого начинается забег после коллапса. */
     starterSatelliteId: 's0_b1',
@@ -155,6 +233,7 @@ const CONFIG = {
         {
             id: PROTO_RESONANCE.researchId,
             name: 'Резонанс диска',
+            scopeSystem: 0,
             req: { buildings: [
                 { system: 0, id: PROTO_RESONANCE.collectorId, count: PROTO_RESONANCE.baselinePairs },
                 { system: 0, id: PROTO_RESONANCE.converterId, count: PROTO_RESONANCE.baselinePairs },
@@ -162,8 +241,8 @@ const CONFIG = {
             ] },
             reward: 'При полном нагреве следующий клик по Прото-Звезде становится критическим. Любой крит в этой системе охлаждает диск. Дополнительные пары коллекторов и преобразователей ускоряют нагрев.'
         },
-        { id: PROTO_FLOW_SYNC.id, name: 'Синхронизация потока', req: { research: PROTO_RESONANCE.researchId, resonances: PROTO_FLOW_SYNC.required }, reward: 'После критического клика по Прото-Звезде следующие клики в этой системе дают на 50% больше энергии в течение 5 секунд.' },
-        { id: COMET_ANALYSIS.id, name: 'Анализ комет', req: { collapses: 1 }, reward: `Пойманные кометы дают на ${Math.round((COMET_ANALYSIS.rewardMultiplier - 1) * 100)}% больше энергии во всех системах. Исследование сохраняется после коллапса.` }
+        { id: PROTO_FLOW_SYNC.id, name: 'Синхронизация потока', scopeSystem: 0, req: { research: PROTO_RESONANCE.researchId, resonances: PROTO_FLOW_SYNC.required }, reward: 'После критического клика по Прото-Звезде следующие клики в этой системе дают на 50% больше энергии в течение 5 секунд.' },
+        { id: COMET_ANALYSIS.id, name: 'Анализ комет', permanent: true, req: { collapses: 1 }, reward: `Пойманные кометы дают на ${Math.round((COMET_ANALYSIS.rewardMultiplier - 1) * 100)}% больше энергии во всех системах. Исследование сохраняется после коллапса.` }
     ],
 
     // Бездна
